@@ -251,6 +251,8 @@ private val EN_TEXTS: Map<String, String> = mapOf(
     "WLAN verbunden ({0}:{1})" to "Wi-Fi connected ({0}:{1})",
     "WLAN getrennt – verbinde neu..." to "Wi-Fi disconnected – reconnecting...",
     "Verbinde automatisch neu..." to "Reconnecting automatically...",
+    "Bluetooth-Berechtigung fehlt. Bitte einen Erwachsenen fragen." to "Bluetooth permission is missing. Please ask a grown-up.",
+    "Erlauben" to "Allow",
     "Kein Bluetooth-Adapter gefunden" to "No Bluetooth adapter found",
     "Bitte Bluetooth einschalten" to "Please turn on Bluetooth",
     "Berechtigung 'Geräte in der Nähe' fehlt" to "'Nearby devices' permission missing",

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,11 +138,47 @@ fun MeshKidsApp(
         }
     }
 
+    val permContext = androidx.compose.ui.platform.LocalContext.current
+    val connModeForPerms by bleManager.connectionMode.collectAsState()
+    // Nach einer Ablehnung: System fragt nicht mehr, nur noch die App-Einstellungen helfen
+    var permNeedsSettings by remember { mutableStateOf(false) }
+
+    fun requiredPermissions(): List<String> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_SCAN)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun missingPermissions(): List<String> = requiredPermissions().filter {
+        androidx.core.content.ContextCompat.checkSelfPermission(bleManager.appContext, it) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    fun findActivity(): android.app.Activity? {
+        var c: android.content.Context? = permContext
+        while (c is android.content.ContextWrapper) {
+            if (c is android.app.Activity) return c
+            c = c.baseContext
+        }
+        return null
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         val allOk = checkBlePermissionsGranted()
         permissionsGranted = allOk
+        val activity = findActivity()
+        // Fehlt noch etwas und zeigt das System keine Begründung mehr, ist es dauerhaft verweigert
+        permNeedsSettings = !allOk && activity != null && missingPermissions().none {
+            androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, it)
+        }
         if (!bleManager.isManualDisconnect() && bleManager.hasSavedConnectionTarget()) {
             MeshCoreForegroundService.startService(bleManager.appContext)
         }
@@ -150,19 +187,9 @@ fun MeshKidsApp(
         }
     }
 
+    // Beim Drehen wird die Activity neu erzeugt: nur einmal pro Instanz und nur fehlende Rechte anfragen
+    var permissionsRequested by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        val perms = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            } else {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-
         permissionsGranted = checkBlePermissionsGranted()
         if (!bleManager.isManualDisconnect() && bleManager.hasSavedConnectionTarget()) {
             MeshCoreForegroundService.startService(bleManager.appContext)
@@ -170,15 +197,22 @@ fun MeshKidsApp(
         if (permissionsGranted && !bleManager.isManualDisconnect()) {
             bleManager.autoConnectIfSaved()
         }
-        if (perms.isNotEmpty()) {
-            permissionLauncher.launch(perms)
+        val missing = missingPermissions()
+        if (missing.isNotEmpty() && !permissionsRequested) {
+            permissionsRequested = true
+            permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
     DisposableEffect(lifecycleOwner, permissionsGranted) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && permissionsGranted) {
-                bleManager.autoConnectIfSaved()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                // Rechte können in den App-Einstellungen geändert worden sein
+                permissionsGranted = checkBlePermissionsGranted()
+                if (permissionsGranted) {
+                    permNeedsSettings = false
+                    bleManager.autoConnectIfSaved()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -355,6 +389,7 @@ fun MeshKidsApp(
     Scaffold(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
         topBar = {
+            Column {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -472,6 +507,38 @@ fun MeshKidsApp(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
             )
+            // Im WLAN-Modus sind keine Bluetooth-Rechte nötig
+            if (connModeForPerms != "WIFI" && !permissionsGranted) {
+                Surface(color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tr("Bluetooth-Berechtigung fehlt. Bitte einen Erwachsenen fragen."),
+                            color = Color(0xFFE65100),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = {
+                            if (permNeedsSettings) {
+                                val intent = Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", permContext.packageName, null)
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                permContext.startActivity(intent)
+                            } else {
+                                permissionLauncher.launch(missingPermissions().toTypedArray())
+                            }
+                        }) {
+                            Text(tr("Erlauben"))
+                        }
+                    }
+                }
+            }
+            }
         }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
