@@ -2338,33 +2338,8 @@ class MeshCoreBleManager(private val context: Context) {
         return null
     }
 
-    private fun extractGrpTxtChannelHash(frame: ByteArray): Int? {
-        // PUSH_LOG_RX_DATA layout: [0]=0x88, [1]=snr*4, [2]=rssi, [3..]=raw wire packet
-        if (frame.size < 6) return null
-        val pktStart = 3
-        val header = frame[pktStart].toInt() and 0xFF
-        val routeType = header and 0x03
-        val payloadType = (header shr 2) and 0x0F
-        if (payloadType != 0x05) return null // PAYLOAD_TYPE_GRP_TXT = 5
-
-        // Transport route types (2 or 3) carry a 4-byte transport_codes field after header
-        val hasTransportCodes = (routeType == 0x02 || routeType == 0x03)
-        val pathLenOffset = pktStart + 1 + if (hasTransportCodes) 4 else 0
-        if (frame.size <= pathLenOffset) return null
-
-        val pathLenByte = frame[pathLenOffset].toInt() and 0xFF
-        val hashSize = ((pathLenByte shr 6) and 0x03) + 1
-        val hopCount = pathLenByte and 0x3F
-        if (hopCount > 64) return null
-        val pathByteLen = hopCount * hashSize
-
-        // GRP_TXT payload begins directly after [path_len (1B)] + [path (pathByteLen B)]:
-        // payload[0] = channel_hash (1 byte = SHA256(channel_secret)[0])
-        val payloadOffset = pathLenOffset + 1 + pathByteLen
-        if (frame.size <= payloadOffset) return null
-
-        return frame[payloadOffset].toInt() and 0xFF
-    }
+    private fun extractGrpTxtChannelHash(frame: ByteArray): Int? =
+        RxPacketParser.extractGrpTxtChannelHash(frame)
 
     private fun handleRepeaterRxEcho(frame: ByteArray) {
         if (pendingGroupEchoes.isEmpty()) return
