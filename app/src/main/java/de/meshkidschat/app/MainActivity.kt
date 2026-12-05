@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -241,7 +242,7 @@ fun MeshKidsApp(
     val quickReplies by bleManager.quickReplies.collectAsState()
 
     val requestedTargetId by pendingOpenTargetId.collectAsState()
-    var selectedTargetId by remember { mutableStateOf<String?>(null) }
+    var selectedTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(requestedTargetId, allowedTargets) {
         val reqId = requestedTargetId
         if (!reqId.isNullOrEmpty() && allowedTargets.any { it.id == reqId }) {
@@ -682,7 +683,7 @@ fun KidChatScreen(
     onRetryMessage: (ChatMessage) -> Unit = {},
     onSenderNameLongPress: (String) -> Unit = {}
 ) {
-    var inputText by remember { mutableStateOf("") }
+    var inputText by rememberSaveable { mutableStateOf("") }
     val clipboardManager = LocalClipboardManager.current
     val appContext = androidx.compose.ui.platform.LocalContext.current
     var messageMenuMsg by remember { mutableStateOf<ChatMessage?>(null) }
@@ -690,7 +691,7 @@ fun KidChatScreen(
     val currentOnSenderNameLongPress by rememberUpdatedState(onSenderNameLongPress)
 
     var replyTargetMsg by remember { mutableStateOf<ChatMessage?>(null) }
-    var replyDraftText by remember { mutableStateOf("") }
+    var replyDraftText by rememberSaveable { mutableStateOf("") }
     var copiedLinkText by remember { mutableStateOf<String?>(null) }
 
     val blueGroupColor = Color(0xFF1E88E5)
@@ -1691,8 +1692,8 @@ fun AdminSettingsScreen(
                 val activeConnMode by bleManager.connectionMode.collectAsState()
                 val savedWifiHost by bleManager.wifiHostOrDyndns.collectAsState()
                 val savedWifiPort by bleManager.wifiPort.collectAsState()
-                var wifiHostInput by remember(savedWifiHost) { mutableStateOf(savedWifiHost) }
-                var wifiPortInput by remember(savedWifiPort) { mutableStateOf(savedWifiPort.toString()) }
+                var wifiHostInput by rememberSaveable(savedWifiHost) { mutableStateOf(savedWifiHost) }
+                var wifiPortInput by rememberSaveable(savedWifiPort) { mutableStateOf(savedWifiPort.toString()) }
 
                 Text(tr("1. MeshCore Funkgerät koppeln ({0})", connectionState), fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1839,8 +1840,8 @@ fun AdminSettingsScreen(
             }
 
             item {
-                var contactSearch by remember { mutableStateOf("") }
-                var contactPage by remember { mutableStateOf(0) }
+                var contactSearch by rememberSaveable { mutableStateOf("") }
+                var contactPage by rememberSaveable { mutableStateOf(0) }
                 val pageSize = 10
 
                 val sortedContacts = remember(contacts, contactSearch) {
@@ -2111,8 +2112,8 @@ fun AdminSettingsScreen(
             }
 
             item {
-                var channelSearch by remember { mutableStateOf("") }
-                var channelPage by remember { mutableStateOf(0) }
+                var channelSearch by rememberSaveable { mutableStateOf("") }
+                var channelPage by rememberSaveable { mutableStateOf(0) }
                 val channelPageSize = 5
 
                 val sortedChannels = remember(channels, channelSearch) {
@@ -2511,10 +2512,10 @@ fun AdminSettingsScreen(
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
                 val currentReplies by bleManager.quickReplies.collectAsState()
-                var reply1 by remember(currentReplies) { mutableStateOf(currentReplies.getOrElse(0) { "" }) }
-                var reply2 by remember(currentReplies) { mutableStateOf(currentReplies.getOrElse(1) { "" }) }
-                var reply3 by remember(currentReplies) { mutableStateOf(currentReplies.getOrElse(2) { "" }) }
-                var reply4 by remember(currentReplies) { mutableStateOf(currentReplies.getOrElse(3) { "" }) }
+                var reply1 by rememberSaveable(currentReplies) { mutableStateOf(currentReplies.getOrElse(0) { "" }) }
+                var reply2 by rememberSaveable(currentReplies) { mutableStateOf(currentReplies.getOrElse(1) { "" }) }
+                var reply3 by rememberSaveable(currentReplies) { mutableStateOf(currentReplies.getOrElse(2) { "" }) }
+                var reply4 by rememberSaveable(currentReplies) { mutableStateOf(currentReplies.getOrElse(3) { "" }) }
 
                 Text(tr("6. Voreingestellte Schnelltexte (unten im Chat)"), fontWeight = FontWeight.Bold)
                 Text(tr("Diese Felder erscheinen direkt über dem Eingabefeld im Chat und können angepasst werden."), fontSize = 13.sp, color = Color.Gray)
