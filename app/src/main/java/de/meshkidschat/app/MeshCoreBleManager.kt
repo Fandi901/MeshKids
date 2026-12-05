@@ -102,7 +102,9 @@ data class ChatMessage(
     val isFromMe: Boolean,
     val deliveryStatus: DeliveryStatus = DeliveryStatus.SENDING,
     val expectedAckTags: List<Int> = emptyList(),
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /** sender_timestamp (Sekunden) aus der Funknachricht, nur für eingehende Einzel-Nachrichten (Duplikat-Check). */
+    val senderTimestampSec: Long? = null
 )
 
 @SuppressLint("MissingPermission")
@@ -577,6 +579,7 @@ class MeshCoreBleManager(private val context: Context) {
                 put("deliveryStatus", msg.deliveryStatus.name)
                 put("expectedAckTags", ackArr)
                 put("timestamp", msg.timestamp)
+                if (msg.senderTimestampSec != null) put("senderTimestampSec", msg.senderTimestampSec)
             }
             arr.put(obj)
         }
@@ -643,6 +646,7 @@ class MeshCoreBleManager(private val context: Context) {
                     if (legacyTag != 0) ackTags.add(legacyTag)
                 }
                 val timestamp = obj.optLong("timestamp", System.currentTimeMillis())
+                val senderTimestampSec = if (obj.has("senderTimestampSec") && !obj.isNull("senderTimestampSec")) obj.optLong("senderTimestampSec") else null
                 parsed.add(
                     ChatMessage(
                         id = id,
@@ -653,7 +657,8 @@ class MeshCoreBleManager(private val context: Context) {
                         isFromMe = isFromMe,
                         deliveryStatus = normalizedStatus,
                         expectedAckTags = ackTags,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        senderTimestampSec = senderTimestampSec
                     )
                 )
             }
@@ -2801,16 +2806,14 @@ class MeshCoreBleManager(private val context: Context) {
             MeshCoreResp.CONTACT_MSG_RECV -> {
                 if (frame.size > 13) {
                     val prefixHex = frame.copyOfRange(1, 7).joinToString("") { "%02x".format(it) }
-                    val tsMs = extractEpochMs(frame, 9)
-                    processIncomingContactText(prefixHex, frame[8].toInt() and 0xFF, frame.copyOfRange(13, frame.size), tsMs)
+                    processIncomingContactText(prefixHex, frame[8].toInt() and 0xFF, frame.copyOfRange(13, frame.size), extractSenderSec(frame, 9))
                 }
                 enqueueCommand(byteArrayOf(MeshCoreCmd.SYNC_NEXT_MESSAGE))
             }
             MeshCoreResp.CONTACT_MSG_RECV_V3 -> {
                 if (frame.size > 16) {
                     val prefixHex = frame.copyOfRange(4, 10).joinToString("") { "%02x".format(it) }
-                    val tsMs = extractEpochMs(frame, 12)
-                    processIncomingContactText(prefixHex, frame[11].toInt() and 0xFF, frame.copyOfRange(16, frame.size), tsMs)
+                    processIncomingContactText(prefixHex, frame[11].toInt() and 0xFF, frame.copyOfRange(16, frame.size), extractSenderSec(frame, 12))
                 }
                 enqueueCommand(byteArrayOf(MeshCoreCmd.SYNC_NEXT_MESSAGE))
             }
@@ -2851,6 +2854,13 @@ class MeshCoreBleManager(private val context: Context) {
         return if (sec in 1_577_836_800L..4_102_444_800L) sec * 1000L else System.currentTimeMillis()
     }
 
+    /** sender_timestamp in Sekunden, oder null bei ungültigem Wert (dann kein Duplikat-Check). */
+    private fun extractSenderSec(frame: ByteArray, offset: Int): Long? {
+        if (offset < 0 || offset + 4 > frame.size) return null
+        val sec = ByteBuffer.wrap(frame, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+        return if (sec in 1_577_836_800L..4_102_444_800L) sec else null
+    }
+
     private fun decodeCleanUtf8(bytes: ByteArray): String {
         val raw = String(bytes, Charsets.UTF_8).trimEnd('\u0000')
         return sanitizeText(raw)
@@ -2874,7 +2884,7 @@ class MeshCoreBleManager(private val context: Context) {
     }
 
     /** Roomserver-Beiträge (txt_type 2) tragen die ersten 4 Bytes des Autor-Schlüssels vor dem Text. */
-    private fun processIncomingContactText(prefixHex: String, txtType: Int, payload: ByteArray, tsMs: Long) {
+    private fun processIncomingContactText(prefixHex: String, txtType: Int, payload: ByteArray, senderTsSec: Long?) {
         var author: String? = null
         var body = payload
         if (txtType == TXT_TYPE_SIGNED_PLAIN && payload.size > 4) {
@@ -2884,25 +2894,34 @@ class MeshCoreBleManager(private val context: Context) {
             body = payload.copyOfRange(4, payload.size)
         }
         val text = decodeCleanUtf8(body)
-        if (text.isNotBlank()) addIncomingContactMessageIfAllowed(prefixHex, text, tsMs, author)
+        if (text.isNotBlank()) addIncomingContactMessageIfAllowed(prefixHex, text, senderTsSec, author)
     }
 
-    private fun addIncomingContactMessageIfAllowed(prefixHex: String, text: String, @Suppress("UNUSED_PARAMETER") msgTimestampMs: Long = System.currentTimeMillis(), authorName: String? = null) {
+    private fun addIncomingContactMessageIfAllowed(prefixHex: String, text: String, senderTsSec: Long? = null, authorName: String? = null) {
         val allowedSet = prefs.getStringSet("allowed_contacts", emptySet()) ?: emptySet()
         if (!allowedSet.contains(prefixHex)) return
 
         val senderDisplay = _contacts.value.firstOrNull { it.pubKeyPrefixHex == prefixHex }?.displayName
         val receivedTs = System.currentTimeMillis()
         val resolvedTitle = senderDisplay?.takeIf { it.isNotBlank() } ?: tr("Kontakt {0}", prefixHex)
+        val senderName = authorName ?: senderDisplay
+        var duplicate = false
         updateMessages { list ->
-            list + ChatMessage(
+            // Sender wiederholen DMs mit anderem Attempt-Byte; die Firmware stellt jede Kopie einzeln zu
+            duplicate = isDuplicateIncomingDm(list, prefixHex, senderTsSec, text, senderName)
+            if (duplicate) list else list + ChatMessage(
                 targetId = prefixHex,
-                senderName = authorName ?: senderDisplay,
+                senderName = senderName,
                 text = text,
                 isFromMe = false,
                 deliveryStatus = DeliveryStatus.DELIVERED,
-                timestamp = receivedTs
+                timestamp = receivedTs,
+                senderTimestampSec = senderTsSec
             )
+        }
+        if (duplicate) {
+            Log.d(TAG, "Doppelte eingehende Nachricht von $prefixHex verworfen")
+            return
         }
         markTargetUnreadAndPlaySound(prefixHex, resolvedTitle, text)
     }
