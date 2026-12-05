@@ -1667,7 +1667,8 @@ fun AdminSettingsScreen(
     ) { padding ->
         LazyColumn(
             state = adminListState,
-            modifier = Modifier.fillMaxSize().padding(padding).padding(8.dp),
+            // Scaffold-Padding enthält nur Systemleisten, kein IME: Tastatur separat abziehen (ohne Doppel-Padding der Navigationsleiste)
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (infoBanner != null) {
