@@ -729,7 +729,7 @@ fun KidChatScreen(
         val targetMessage = replyTargetMsg!!
         val displayAliasName = targetMessage.senderName?.trim().orEmpty()
             .ifBlank { targetMessage.rawSenderName?.trim().orEmpty() }
-            .ifBlank { "Sender" }
+            .ifBlank { tr("Sender") }
         val meshCoreNodeName = targetMessage.rawSenderName?.trim().orEmpty()
             .ifBlank { displayAliasName }
         val mentionPrefixText = "@[$meshCoreNodeName] "
@@ -862,7 +862,7 @@ fun KidChatScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = if (channelScope.isNotEmpty()) "Scope / Region: $channelScope" else tr("Scope / Region: Standard (kein Scope gesetzt)"),
+                    text = if (channelScope.isNotEmpty()) tr("Scope / Region: {0}", channelScope) else tr("Scope / Region: Standard (kein Scope gesetzt)"),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF0D47A1),
@@ -1005,10 +1005,6 @@ fun KidChatScreen(
                                         if (foundLink != null) {
                                             copiedLinkText = foundLink
                                         }
-                                    },
-                                    onPress = {
-                                        if (!canReplyInGroup) return@detectTapGestures
-                                        tryAwaitRelease()
                                     },
                                     onLongPress = {
                                         // Langer Druck: Menü mit „Kopieren“ (und „Antworten“ in Gruppen)
@@ -1824,7 +1820,7 @@ fun AdminSettingsScreen(
                     onClick = { bleManager.connectToDevice(device) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("${device.name ?: "MeshCore Gerät"} (${device.address})")
+                    Text("${device.name ?: tr("MeshCore Gerät")} (${device.address})")
                 }
             }
 
@@ -2219,7 +2215,7 @@ fun AdminSettingsScreen(
                                                 color = Color.Gray
                                             )
                                             Text(
-                                                text = "Scope / Region: ${channel.regionScope.ifBlank { tr("Standard") }}",
+                                                text = tr("Scope / Region: {0}", channel.regionScope.ifBlank { tr("Standard") }),
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color(0xFF1565C0)
