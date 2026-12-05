@@ -2051,7 +2051,7 @@ class MeshCoreBleManager(private val context: Context) {
     }
 
     fun setKidNodeName(name: String) {
-        val cleanName = sanitizeText(name).take(31)
+        val cleanName = sanitizeText(name).takeUtf8Bytes(31)
         if (cleanName.isEmpty()) return
         prefs.edit().putString("device_node_name", cleanName).apply()
         _deviceNodeName.value = cleanName
@@ -2718,19 +2718,27 @@ class MeshCoreBleManager(private val context: Context) {
                 handleRepeaterRxEcho(frame)
             }
             MeshCoreResp.SELF_INFO -> {
-                val nameOffset = if (frame.size > 58) 58 else 53
-                if (frame.size > nameOffset) {
-                    val nameBytes = frame.copyOfRange(nameOffset, frame.size)
-                    val decoded = decodeCleanUtf8(nameBytes).take(31)
+                // Layout (MyMesh.cpp, RESP_CODE_SELF_INFO): [0]=Opcode, [1]=Typ, [2]=TX-Power, [3]=Max-TX,
+                // [4..35]=Public Key (32 Byte), danach Position, Flags, Radio-Parameter bis [57], ab [58] der Name.
+                if (frame.size >= 36) {
+                    val pubKeyHex = frame.copyOfRange(4, 36).joinToString("") { "%02x".format(it) }
+                    val storedPubKeyHex = prefs.getString("device_pubkey_hex", null)
+                    prefs.edit().putString("device_pubkey_hex", pubKeyHex).apply()
+                    // Nur ein anderer Public Key bedeutet ein anderes Gerät. Ein umbenannter Knoten behält seine Freigaben.
+                    // Ist noch keiner gespeichert (Update von älterer Version), wird nur gespeichert.
+                    if (storedPubKeyHex != null && storedPubKeyHex != pubKeyHex) {
+                        Log.i(TAG, "Anderer Public Key erkannt, Gerätedaten werden zurückgesetzt")
+                        wipeNodeScopedData()
+                        syncContacts()
+                        syncChannelsFromDevice()
+                    }
+                }
+                if (frame.size > 58) {
+                    val nameBytes = frame.copyOfRange(58, frame.size)
+                    val decoded = decodeCleanUtf8(nameBytes)
                     if (decoded.isNotBlank()) {
-                        val previousName = _deviceNodeName.value
                         prefs.edit().putString("device_node_name", decoded).apply()
                         _deviceNodeName.value = decoded
-                        if (previousName != null && previousName.isNotBlank() && previousName != decoded) {
-                            wipeNodeScopedData()
-                            syncContacts()
-                            syncChannelsFromDevice()
-                        }
                     }
                 }
             }
