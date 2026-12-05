@@ -239,6 +239,10 @@ class MeshCoreBleManager(private val context: Context) {
         // Größter Frame, den die App per BLE schreibt (ca. 173 Byte)
         private const val MAX_BLE_FRAME_LEN = 173
         private const val BLE_SETUP_TIMEOUT_MS = 15_000L
+        // Bei laufender PIN-Kopplung (BOND_BONDING) wartet der Setup-Timeout bis zu dieser Gesamtdauer
+        private const val BLE_BONDING_TIMEOUT_MS = 60_000L
+        // Der Watchdog setzt isConnecting erst nach Setup-Timeout plus Puffer zurück
+        private const val BLE_WATCHDOG_RESET_MS = BLE_SETUP_TIMEOUT_MS + 10_000L
         private const val MAX_WRITE_START_FAILURES = 5
     }
 
@@ -1033,21 +1037,42 @@ class MeshCoreBleManager(private val context: Context) {
         MeshCoreForegroundService.stopService(context)
     }
 
+    private val setupTimeoutLock = Any()
+
     private fun cancelSetupTimeout() {
-        setupTimeoutJob?.cancel()
-        setupTimeoutJob = null
+        synchronized(setupTimeoutLock) {
+            setupTimeoutJob?.cancel()
+            setupTimeoutJob = null
+        }
+    }
+
+    private fun isBonding(gatt: BluetoothGatt?): Boolean {
+        return try {
+            gatt?.device?.bondState == BluetoothDevice.BOND_BONDING
+        } catch (e: SecurityException) {
+            Log.d(TAG, "bondState nicht lesbar", e)
+            false
+        }
     }
 
     // Hängt der Verbindungsaufbau (kein onMtuChanged, onServicesDiscovered oder onDescriptorWrite), trennen wir,
     // damit der Reconnect-Watchdog neu verbindet.
     private fun startSetupTimeout(gatt: BluetoothGatt) {
-        cancelSetupTimeout()
+        synchronized(setupTimeoutLock) {
+        setupTimeoutJob?.cancel()
         setupTimeoutJob = scope.launch {
             delay(BLE_SETUP_TIMEOUT_MS)
+            // Während der PIN-Kopplung nicht abbrechen, sonst verschwindet der Kopplungsdialog
+            var waited = BLE_SETUP_TIMEOUT_MS
+            while (isBonding(gatt) && waited < BLE_BONDING_TIMEOUT_MS) {
+                delay(1_000L)
+                waited += 1_000L
+            }
             if (bluetoothGatt == gatt && !_isConnected.value) {
                 Log.w(TAG, "BLE-Aufbau Timeout nach $BLE_SETUP_TIMEOUT_MS ms, trenne zum Neuverbinden")
                 try { gatt.disconnect() } catch (e: Exception) { Log.w(TAG, "gatt.disconnect nach Setup-Timeout fehlgeschlagen", e) }
             }
+        }
         }
     }
 
@@ -1287,7 +1312,7 @@ class MeshCoreBleManager(private val context: Context) {
                     isConnecting = false
                     continue
                 }
-                if (isConnecting && (System.currentTimeMillis() - connectAttemptStartedAtMs) > 10_000L) {
+                if (isConnecting && (System.currentTimeMillis() - connectAttemptStartedAtMs) > BLE_WATCHDOG_RESET_MS && !isBonding(bluetoothGatt)) {
                     isConnecting = false
                 }
                 if (!isConnecting) {
@@ -1485,7 +1510,7 @@ class MeshCoreBleManager(private val context: Context) {
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                isConnecting = false
+                // isConnecting bleibt bis zum Ende des Setups gesetzt, damit der Watchdog nicht mitten im Aufbau neu verbindet
                 _connectionState.value = tr("Suche Dienste...")
                 negotiatedMtu = ATT_DEFAULT_MTU
                 startSetupTimeout(gatt)
@@ -1501,7 +1526,7 @@ class MeshCoreBleManager(private val context: Context) {
                     }
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
-                cancelSetupTimeout()
+                if (bluetoothGatt == gatt) cancelSetupTimeout()
                 isConnecting = false
                 _isConnected.value = false
                 _deviceBatteryPercent.value = null
