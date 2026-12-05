@@ -234,6 +234,12 @@ class MeshCoreBleManager(private val context: Context) {
         const val WIFI_FRAME_TO_DEVICE: Byte = 0x3C.toByte()   // '<'
         const val WIFI_FRAME_FROM_DEVICE: Byte = 0x3E.toByte() // '>'
         const val WIFI_MAX_FRAME_LEN: Int = 4096
+        private const val ATT_DEFAULT_MTU = 23
+        private const val ATT_WRITE_HEADER = 3
+        // Größter Frame, den die App per BLE schreibt (ca. 173 Byte)
+        private const val MAX_BLE_FRAME_LEN = 173
+        private const val BLE_SETUP_TIMEOUT_MS = 15_000L
+        private const val MAX_WRITE_START_FAILURES = 5
     }
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -247,6 +253,11 @@ class MeshCoreBleManager(private val context: Context) {
     @Volatile
     private var lastChannelTxScheduledAtMs: Long = 0L
     private var reconnectJob: Job? = null
+    private var setupTimeoutJob: Job? = null
+    @Volatile
+    private var negotiatedMtu: Int = ATT_DEFAULT_MTU
+    @Volatile
+    private var writeStartFailures: Int = 0
 
     private data class PendingGroupEcho(
         val msgId: String,
@@ -1022,6 +1033,24 @@ class MeshCoreBleManager(private val context: Context) {
         MeshCoreForegroundService.stopService(context)
     }
 
+    private fun cancelSetupTimeout() {
+        setupTimeoutJob?.cancel()
+        setupTimeoutJob = null
+    }
+
+    // Hängt der Verbindungsaufbau (kein onMtuChanged, onServicesDiscovered oder onDescriptorWrite), trennen wir,
+    // damit der Reconnect-Watchdog neu verbindet.
+    private fun startSetupTimeout(gatt: BluetoothGatt) {
+        cancelSetupTimeout()
+        setupTimeoutJob = scope.launch {
+            delay(BLE_SETUP_TIMEOUT_MS)
+            if (bluetoothGatt == gatt && !_isConnected.value) {
+                Log.w(TAG, "BLE-Aufbau Timeout nach $BLE_SETUP_TIMEOUT_MS ms, trenne zum Neuverbinden")
+                try { gatt.disconnect() } catch (e: Exception) { Log.w(TAG, "gatt.disconnect nach Setup-Timeout fehlgeschlagen", e) }
+            }
+        }
+    }
+
     private fun resetCommandQueueState(clearQueue: Boolean) {
         synchronized(queueLock) {
             writeTimeoutJob?.cancel()
@@ -1458,6 +1487,8 @@ class MeshCoreBleManager(private val context: Context) {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 isConnecting = false
                 _connectionState.value = tr("Suche Dienste...")
+                negotiatedMtu = ATT_DEFAULT_MTU
+                startSetupTimeout(gatt)
                 scope.launch(Dispatchers.Main) {
                     delay(200)
                     try {
@@ -1470,6 +1501,7 @@ class MeshCoreBleManager(private val context: Context) {
                     }
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                cancelSetupTimeout()
                 isConnecting = false
                 _isConnected.value = false
                 _deviceBatteryPercent.value = null
@@ -1497,15 +1529,27 @@ class MeshCoreBleManager(private val context: Context) {
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                negotiatedMtu = mtu
+                Log.i(TAG, "MTU ausgehandelt: $mtu (Nutzdaten pro Write: ${mtu - ATT_WRITE_HEADER})")
+                if (mtu < MAX_BLE_FRAME_LEN + ATT_WRITE_HEADER) {
+                    Log.w(TAG, "MTU $mtu zu klein für Frames bis $MAX_BLE_FRAME_LEN Byte (+$ATT_WRITE_HEADER Byte ATT-Header); die Firmware setzt Frames nicht über mehrere Writes zusammen")
+                    _connectionState.value = tr("Bluetooth-Paketgröße zu klein, lange Nachrichten können fehlschlagen")
+                }
+            } else {
+                Log.w(TAG, "onMtuChanged mit Fehlerstatus $status (MTU $mtu), nutze Standard-MTU $negotiatedMtu")
+            }
             gatt.discoverServices()
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                cancelSetupTimeout()
                 try { gatt.disconnect() } catch (e: Exception) { Log.w(TAG, "gatt.disconnect nach Service-Fehler fehlgeschlagen", e) }
                 return
             }
             val service = gatt.getService(SERVICE_UUID) ?: run {
+                cancelSetupTimeout()
                 try { gatt.disconnect() } catch (e: Exception) { Log.w(TAG, "gatt.disconnect nach Service-Fehler fehlgeschlagen", e) }
                 return
             }
@@ -1519,12 +1563,14 @@ class MeshCoreBleManager(private val context: Context) {
                     descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     gatt.writeDescriptor(descriptor)
                 } else {
+                    cancelSetupTimeout()
                     isConnecting = false
                     _isConnected.value = true
                     _connectionState.value = tr("Verbunden")
                     initializeMeshCoreSession()
                 }
             } else {
+                cancelSetupTimeout()
                 isConnecting = false
                 _isConnected.value = true
                 _connectionState.value = tr("Verbunden")
@@ -1533,6 +1579,13 @@ class MeshCoreBleManager(private val context: Context) {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            cancelSetupTimeout()
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "CCCD-Write fehlgeschlagen (Status $status, z. B. 5 = Authentifizierung, 15 = Verschlüsselung fehlt), trenne zum Neuverbinden")
+                _connectionState.value = tr("Kopplung nicht abgeschlossen, bitte PIN am Funkgerät eingeben")
+                try { gatt.disconnect() } catch (e: Exception) { Log.w(TAG, "gatt.disconnect nach CCCD-Fehler fehlgeschlagen", e) }
+                return
+            }
             isConnecting = false
             _isConnected.value = true
             _connectionState.value = tr("Verbunden")
@@ -2526,6 +2579,9 @@ class MeshCoreBleManager(private val context: Context) {
             awaitingWriteCallback = true
             awaitingDeviceResponse = false
         }
+        if (next.data.size + ATT_WRITE_HEADER > negotiatedMtu) {
+            Log.w(TAG, "Frame mit ${next.data.size} Byte passt nicht in MTU $negotiatedMtu, Write wird als ATT Long Write (Prepare/Execute) gesendet")
+        }
         try {
             val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeCharacteristic(rx, next.data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
@@ -2537,13 +2593,21 @@ class MeshCoreBleManager(private val context: Context) {
                 @Suppress("DEPRECATION")
                 gatt.writeCharacteristic(rx)
             }
-            if (!started) {
+            if (started) {
+                writeStartFailures = 0
+            } else {
+                writeStartFailures++
+                val giveUp = writeStartFailures >= MAX_WRITE_START_FAILURES
                 synchronized(queueLock) {
                     awaitingWriteCallback = false
                     awaitingDeviceResponse = false
                     isWriting = false
                     activeCommand = null
-                    commandQueue.addFirst(next)
+                    if (!giveUp) commandQueue.addFirst(next)
+                }
+                if (giveUp) {
+                    Log.w(TAG, "writeCharacteristic nach $writeStartFailures Versuchen nicht gestartet, verwerfe Befehl (Code 0x${"%02X".format(next.data.firstOrNull() ?: 0)}, ${next.data.size} Byte)")
+                    writeStartFailures = 0
                 }
                 scope.launch {
                     delay(200L)

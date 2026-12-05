@@ -261,6 +261,8 @@ private val EN_TEXTS: Map<String, String> = mapOf(
     "Verbinde..." to "Connecting...",
     "Suche Dienste..." to "Discovering services...",
     "Verbindung unterbrochen – stelle wieder her..." to "Connection interrupted – restoring...",
+    "Bluetooth-Paketgröße zu klein, lange Nachrichten können fehlschlagen" to "Bluetooth packet size too small, long messages may fail",
+    "Kopplung nicht abgeschlossen, bitte PIN am Funkgerät eingeben" to "Pairing not completed, please enter the PIN on the radio",
     "Verbunden" to "Connected",
     "Teilnehmer {0}" to "Participant {0}",
     "Kontakt {0}" to "Contact {0}",
