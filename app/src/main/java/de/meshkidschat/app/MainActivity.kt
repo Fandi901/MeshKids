@@ -904,6 +904,7 @@ fun KidChatScreen(
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD
                 val bubbleColor = when {
                     !msg.isFromMe -> Color.White
+                    msg.deliveryStatus == DeliveryStatus.FAILED -> redPendingOrFailedColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD -> greenDeliveredColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_WAITING_REPEATER -> Color(0xFFEF6C00)
                     isGroupMsg -> blueGroupColor
@@ -916,6 +917,7 @@ fun KidChatScreen(
                 val canReplyInGroup = !msg.isFromMe && target.type == ChatTargetType.CHANNEL
 
                 val statusLabel = when {
+                    msg.deliveryStatus == DeliveryStatus.FAILED && target.type == ChatTargetType.CHANNEL -> tr("Nicht gesendet")
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD -> tr("Mesh aktiv")
                     msg.deliveryStatus == DeliveryStatus.GROUP_WAITING_REPEATER -> tr("Sende / warte auf Repeater...")
                     isGroupMsg -> tr("Gesendet (Gruppe)")
@@ -925,6 +927,7 @@ fun KidChatScreen(
                     else -> tr("Warte auf Zustellbestätigung...")
                 }
                 val statusColor = when {
+                    msg.deliveryStatus == DeliveryStatus.FAILED -> redPendingOrFailedColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD -> greenDeliveredColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_WAITING_REPEATER -> Color(0xFFEF6C00)
                     isGroupMsg -> blueGroupColor

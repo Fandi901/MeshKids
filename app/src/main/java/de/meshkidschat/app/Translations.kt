@@ -102,6 +102,7 @@ private val EN_TEXTS: Map<String, String> = mapOf(
     "Zugestellt" to "Delivered",
     "Nicht gesendet – nicht am Roomserver angemeldet" to "Not sent – not logged in to the room server",
     "Keine Zustellbestätigung" to "No delivery confirmation",
+    "Nicht gesendet" to "Not sent",
     "Warte auf Zustellbestätigung..." to "Waiting for delivery confirmation...",
     "Ungelesene Nachrichten" to "Unread messages",
     "Wiederholen" to "Retry",
