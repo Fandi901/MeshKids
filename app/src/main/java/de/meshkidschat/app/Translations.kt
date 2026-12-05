@@ -269,4 +269,7 @@ private val EN_TEXTS: Map<String, String> = mapOf(
     "Funkgerät-Verbindung" to "Radio connection",
     "Hält die Verbindung zum MeshCore-Funkgerät im Hintergrund aktiv" to "Keeps the connection to the MeshCore radio active in the background",
     "Verbunden · {0}" to "Connected · {0}",
+    "Sender" to "Sender",
+    "MeshCore Gerät" to "MeshCore device",
+    "Scope / Region: {0}" to "Scope / region: {0}",
 )
