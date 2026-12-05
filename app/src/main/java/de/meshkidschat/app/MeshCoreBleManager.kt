@@ -118,6 +118,9 @@ class MeshCoreBleManager(private val context: Context) {
         const val GROUP_REPEATER_WAIT_MS: Long = 30_000L
         const val CHANNEL_SEND_MIN_SPACING_MS: Long = 2_500L
         const val SCOPE_TO_MSG_GAP_MS: Long = 220L
+        const val ORPHAN_RESPONSE_WINDOW_MS: Long = 5000L
+        const val CONTACTS_SYNC_MAX_MS: Long = 30000L
+        const val ERR_CODE_TABLE_FULL = 3
         const val RECONNECT_INTERVAL_MS: Long = 4_000L
         const val APP_VERSION: String = BuildConfig.VERSION_NAME
         const val MAX_CHANNELS: Int = 32
@@ -145,7 +148,6 @@ class MeshCoreBleManager(private val context: Context) {
         object MeshCoreResp {
             const val OK: Byte = 0x00
             const val ERR: Byte = 0x01
-            const val CONTACTS_START: Byte = 0x02
             const val CONTACT: Byte = 0x03
             const val END_OF_CONTACTS: Byte = 0x04
             const val CODE_SENT: Byte = 0x06
@@ -158,12 +160,14 @@ class MeshCoreBleManager(private val context: Context) {
             const val BATT_AND_STORAGE: Byte = 0x0C
             const val SELF_INFO: Byte = 0x05
             const val CURR_TIME: Byte = 0x09
+            const val CHANNEL_DATA_RECV: Byte = 0x1B
         }
 
         /**
          * Gehört die Antwort [resp] zum gerade wartenden Befehl [cmd]? ERR beendet jeden Befehl.
-         * Antworten laut Firmware (MyMesh.cpp, handleCmdFrame): je Befehl genau eine Antwort,
-         * nur GET_CONTACTS liefert CONTACTS_START, CONTACT..., END_OF_CONTACTS.
+         * Antworten laut Firmware (MyMesh.cpp, handleCmdFrame): je wartendem Befehl genau eine Antwort.
+         * GET_CONTACTS wartet nicht (Iterator läuft in der Firmware im loop), seine Antwortfolge
+         * CONTACTS_START, CONTACT..., END_OF_CONTACTS gehört deshalb zu keinem Befehl.
          */
         fun isResponseTo(cmd: Byte, resp: Byte): Boolean {
             if (resp == MeshCoreResp.ERR) return true
@@ -172,11 +176,11 @@ class MeshCoreBleManager(private val context: Context) {
                 MeshCoreCmd.SEND_TXT_MSG, MeshCoreCmd.SEND_LOGIN -> resp == MeshCoreResp.CODE_SENT
                 MeshCoreCmd.SEND_CHANNEL_TXT_MSG, MeshCoreCmd.SET_DEVICE_TIME, MeshCoreCmd.SEND_SELF_ADVERT,
                 MeshCoreCmd.SET_ADVERT_NAME, MeshCoreCmd.SET_FLOOD_SCOPE -> resp == MeshCoreResp.OK
-                MeshCoreCmd.GET_CONTACTS -> resp == MeshCoreResp.END_OF_CONTACTS
                 MeshCoreCmd.GET_DEVICE_TIME -> resp == MeshCoreResp.CURR_TIME
                 MeshCoreCmd.SYNC_NEXT_MESSAGE -> resp == MeshCoreResp.NO_MORE_MESSAGES ||
                     resp == MeshCoreResp.CONTACT_MSG_RECV || resp == MeshCoreResp.CONTACT_MSG_RECV_V3 ||
-                    resp == MeshCoreResp.CHANNEL_MSG_RECV || resp == MeshCoreResp.CHANNEL_MSG_RECV_V3
+                    resp == MeshCoreResp.CHANNEL_MSG_RECV || resp == MeshCoreResp.CHANNEL_MSG_RECV_V3 ||
+                    resp == MeshCoreResp.CHANNEL_DATA_RECV
                 MeshCoreCmd.GET_BATT_AND_STORAGE -> resp == MeshCoreResp.BATT_AND_STORAGE
                 MeshCoreCmd.GET_CHANNEL -> resp == MeshCoreResp.CHANNEL_INFO
                 else -> false
@@ -287,6 +291,8 @@ class MeshCoreBleManager(private val context: Context) {
         val expectsDeviceResponse: Boolean = false,
         val channelMsgId: String? = null
     )
+    /** Befehl, dessen Antwort nach dem Response-Timeout noch kommen kann (wird dann verbraucht). */
+    private data class OrphanedCommand(val cmd: QueuedCommand, val expiresAtMs: Long)
 
     private val prefs = context.getSharedPreferences("meshkids_prefs", Context.MODE_PRIVATE)
 
@@ -301,6 +307,9 @@ class MeshCoreBleManager(private val context: Context) {
     private val commandQueue = ConcurrentLinkedDeque<QueuedCommand>()
     @Volatile
     private var activeCommand: QueuedCommand? = null
+    private val orphanedCommands = ArrayList<OrphanedCommand>()
+    @Volatile
+    private var contactsSyncStartedAtMs = 0L
     @Volatile
     private var lastWriteRetried: Boolean = false
     @Volatile
@@ -1060,6 +1069,8 @@ class MeshCoreBleManager(private val context: Context) {
             awaitingDeviceResponse = false
             activeCommand = null
             lastWriteRetried = false
+            orphanedCommands.clear()
+            contactsSyncStartedAtMs = 0L
             if (clearQueue) {
                 commandQueue.clear()
             }
@@ -1906,7 +1917,16 @@ class MeshCoreBleManager(private val context: Context) {
     }
 
     fun syncContacts() {
-        enqueueCommand(byteArrayOf(MeshCoreCmd.GET_CONTACTS), expectsDeviceResponse = true)
+        // Nicht wartend: die Firmware liefert die Kontakte im loop und bedient dabei andere Befehle.
+        // Ein zweites GET_CONTACTS während des Iterators würde mit ERR (BAD_STATE) abgelehnt.
+        val now = System.currentTimeMillis()
+        val started = contactsSyncStartedAtMs
+        if (started != 0L && now - started < CONTACTS_SYNC_MAX_MS) {
+            Log.d(TAG, "Kontakt-Sync läuft bereits, kein zweites GET_CONTACTS")
+            return
+        }
+        contactsSyncStartedAtMs = now
+        enqueueCommand(byteArrayOf(MeshCoreCmd.GET_CONTACTS))
     }
 
     fun syncChannelsFromDevice() {
@@ -2436,6 +2456,10 @@ class MeshCoreBleManager(private val context: Context) {
             synchronized(queueLock) {
                 // Nur den Befehl freigeben, zu dem dieser Timeout gehört
                 if (awaitingDeviceResponse && !awaitingWriteCallback && activeCommand === timeoutCmd) {
+                    // Späte Antwort später verbrauchen, statt damit den nächsten Befehl freizugeben
+                    if (timeoutCmd != null) {
+                        orphanedCommands.add(OrphanedCommand(timeoutCmd, System.currentTimeMillis() + ORPHAN_RESPONSE_WINDOW_MS))
+                    }
                     awaitingDeviceResponse = false
                     isWriting = false
                     activeCommand = null
@@ -2458,6 +2482,15 @@ class MeshCoreBleManager(private val context: Context) {
         val released: QueuedCommand
         val shouldContinue: Boolean
         synchronized(queueLock) {
+            val now = System.currentTimeMillis()
+            orphanedCommands.removeAll { it.expiresAtMs < now }
+            val orphan = orphanedCommands.firstOrNull { it.cmd.data.isNotEmpty() && isResponseTo(it.cmd.data[0], respOpcode) }
+            if (orphan != null) {
+                // Verspätete Antwort eines Befehls nach Timeout: verbrauchen, aktuellen Befehl nicht freigeben
+                orphanedCommands.remove(orphan)
+                Log.d(TAG, "Späte Antwort 0x%02X nach Timeout verbraucht".format(respOpcode.toInt() and 0xFF))
+                return orphan.cmd
+            }
             if (awaitingWriteCallback) {
                 return null
             }
@@ -2482,21 +2515,16 @@ class MeshCoreBleManager(private val context: Context) {
         return released
     }
 
-    /** Lange Antwortfolge (GET_CONTACTS): Timeout bei jedem Teil neu starten, solange der Befehl aktiv ist. */
-    private fun rearmResponseTimeoutFor(cmdOpcode: Byte) {
-        synchronized(queueLock) {
-            val cmd = activeCommand ?: return
-            if (awaitingDeviceResponse && !awaitingWriteCallback && cmd.data.isNotEmpty() && cmd.data[0] == cmdOpcode) {
-                startResponseTimeoutLocked()
-            }
-        }
-    }
-
-    private fun failMessageAfterDeviceError(cmd: QueuedCommand?) {
+    private fun failMessageAfterDeviceError(cmd: QueuedCommand?, errCode: Int) {
         if (cmd == null || cmd.data.isEmpty()) return
         val directId = cmd.directMsgId
         val channelId = cmd.channelMsgId
         if (cmd.data[0] == MeshCoreCmd.SEND_TXT_MSG && directId != null) {
+            // TABLE_FULL ist vorübergehend: Nachricht bleibt SENDING, der Retry-Job sendet erneut
+            if (errCode == ERR_CODE_TABLE_FULL) {
+                Log.w(TAG, "Funkgerät meldet TABLE_FULL für $directId, Retry läuft weiter")
+                return
+            }
             val msg = _messages.value.firstOrNull { it.id == directId }
             // Ging ein früherer Versuch schon raus (ACK-Tag bekannt), läuft der Retry-Job weiter
             if (msg == null || msg.deliveryStatus != DeliveryStatus.SENDING || msg.expectedAckTags.isNotEmpty()) return
@@ -2761,9 +2789,6 @@ class MeshCoreBleManager(private val context: Context) {
     private fun handleIncomingFrame(frame: ByteArray) {
         if (frame.isEmpty()) return
         val opcode = frame[0]
-        if (opcode == MeshCoreResp.CONTACTS_START || opcode == MeshCoreResp.CONTACT) {
-            rearmResponseTimeoutFor(MeshCoreCmd.GET_CONTACTS)
-        }
         val answeredCmd = releaseCommandLockAndContinue(opcode)
         when (opcode) {
             MeshCoreResp.CODE_SENT -> {
@@ -2779,6 +2804,7 @@ class MeshCoreBleManager(private val context: Context) {
                 markDirectMessageDelivered(ackTag)
             }
             MeshCoreResp.END_OF_CONTACTS -> {
+                contactsSyncStartedAtMs = 0L
                 loginAllAllowedRooms()
             }
             MeshCoreResp.NO_MORE_MESSAGES -> {
@@ -2792,7 +2818,15 @@ class MeshCoreBleManager(private val context: Context) {
             PUSH_LOG_RX_DATA -> {
                 handleRepeaterRxEcho(frame)
             }
+            MeshCoreResp.CHANNEL_DATA_RECV -> {
+                Log.d(TAG, "Kanal-Daten empfangen (Länge %d), Inhalt wird ignoriert".format(frame.size))
+                enqueueCommand(byteArrayOf(MeshCoreCmd.SYNC_NEXT_MESSAGE), expectsDeviceResponse = true)
+            }
             MeshCoreResp.SELF_INFO -> {
+                // APP_START stoppt in der Firmware einen laufenden Kontakt-Iterator
+                if (commandQueue.none { it.data.isNotEmpty() && it.data[0] == MeshCoreCmd.GET_CONTACTS }) {
+                    contactsSyncStartedAtMs = 0L
+                }
                 val nameOffset = if (frame.size > 58) 58 else 53
                 if (frame.size > nameOffset) {
                     val nameBytes = frame.copyOfRange(nameOffset, frame.size)
@@ -2913,7 +2947,7 @@ class MeshCoreBleManager(private val context: Context) {
             MeshCoreResp.ERR -> {
                 val errCode = if (frame.size > 1) (frame[1].toInt() and 0xFF) else -1
                 Log.w(TAG, "Funkgerät meldet Fehler (ERR), Fehlercode=$errCode")
-                failMessageAfterDeviceError(answeredCmd)
+                failMessageAfterDeviceError(answeredCmd, errCode)
             }
             else -> {
                 Log.d(TAG, "Unbekannter Opcode 0x%02X, Länge %d".format(opcode.toInt() and 0xFF, frame.size))
