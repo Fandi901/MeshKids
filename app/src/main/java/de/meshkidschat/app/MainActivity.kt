@@ -262,18 +262,38 @@ fun MeshKidsApp(
         unreadTargetIds.intersect(allowedTargetIds)
     }
 
-    DisposableEffect(selectedTarget?.id) {
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showAdminSettings by remember { mutableStateOf(false) }
+
+    // Aktiver Chat nur solange die App sichtbar ist: bei gesperrtem Handy oder im Hintergrund
+    // soll eine neue Nachricht Ton und Benachrichtigung auslösen. Admin-Bereich und PIN-Dialog
+    // schließen sich beim Verlassen, damit "Zuletzt verwendet" nicht ohne PIN in den Admin-Bereich führt.
+    // (Ein Permission-Dialog löst nur ON_PAUSE aus, kein ON_STOP.)
+    DisposableEffect(lifecycleOwner, selectedTarget?.id) {
         val activeId = selectedTarget?.id
-        bleManager.setActiveChatTargetId(activeId)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            bleManager.setActiveChatTargetId(activeId)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> bleManager.setActiveChatTargetId(activeId)
+                Lifecycle.Event.ON_STOP -> {
+                    bleManager.setActiveChatTargetId(null)
+                    showAdminSettings = false
+                    showPinDialog = false
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             if (activeId != null) {
                 bleManager.setActiveChatTargetId(null)
             }
         }
     }
 
-    var showPinDialog by remember { mutableStateOf(false) }
-    var showAdminSettings by remember { mutableStateOf(false) }
     // Name aus dem Gruppenchat (5 s gehalten): wird nach der PIN-Abfrage im Admin-Bereich als Alias-Vorlage eingetragen
     var pendingAliasName by remember { mutableStateOf<String?>(null) }
     val languageContext = androidx.compose.ui.platform.LocalContext.current
