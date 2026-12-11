@@ -37,8 +37,8 @@ Es braucht dafür eigentlich 3 verschiedene Nutzer.
        erst dann wird der Dienst beendet, und die App kann einfach beendet werden.
        Der Admin für MeshKids trägt die Verantwortung, für die nutzbaren Kontakte, Gruppen und Roomserver.
        Das bitte mit Bedacht für den Nutzer freigeben.
-
-    Viel Spaß, wie immer ohne Gewähr, bei Problemen bitte melden,
-    Andreas
+       
+Viel Spaß, wie immer ohne Gewähr, bei Problemen bitte melden,
+Andreas
     
   
