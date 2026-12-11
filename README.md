@@ -41,4 +41,9 @@ Es braucht dafür eigentlich 3 verschiedene Nutzer.
 Viel Spaß, wie immer ohne Gewähr, bei Problemen bitte melden,
 Andreas
     
-  
+  <img width="915" height="2033" alt="image" src="https://github.com/user-attachments/assets/d3446353-7471-4960-994e-f46bfef87869" />
+  <img width="912" height="2028" alt="image" src="https://github.com/user-attachments/assets/2199fe50-0bf9-4115-85ab-79a7d797674b" />
+  <img width="912" height="2028" alt="image" src="https://github.com/user-attachments/assets/2dcb2f57-6880-4950-9e11-ea0b3b91d179" />  
+  <img width="912" height="2028" alt="image" src="https://github.com/user-attachments/assets/d6426703-293a-426d-8099-0ab5087572f4" />
+
+
