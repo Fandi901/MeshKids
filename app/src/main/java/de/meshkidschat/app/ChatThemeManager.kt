@@ -439,23 +439,35 @@ enum class ComicAvatarOption(
     GROUP_TENT("group_tent", "Zelt", AvatarCategory.ALL, Color(0xFFE8F5E9), Color(0xFF2E7D32), Color(0xFF66BB6A), Color(0xFFFFB300), Kind.GROUP_TENT),
     GROUP_MOUNTAIN("group_mountain", "Berge", AvatarCategory.ALL, Color(0xFFEDE7F6), Color(0xFF5E35B1), Color(0xFF9575CD), Color(0xFFFFFFFF), Kind.GROUP_MOUNTAIN),
     GROUP_CAMPFIRE("group_campfire", "Lagerfeuer", AvatarCategory.ALL, Color(0xFFFBE9E7), Color(0xFFBF360C), Color(0xFFFF8A65), Color(0xFFFFCA28), Kind.GROUP_CAMPFIRE),
+    GROUP_CASTLE("group_castle", "Burg", AvatarCategory.ALL, Color(0xFFF3E5F5), Color(0xFF4A148C), Color(0xFF9E9E9E), Color(0xFF7B1FA2), Kind.GROUP_CASTLE),
+    GROUP_LIGHTHOUSE("group_lighthouse", "Leuchtturm", AvatarCategory.ALL, Color(0xFFE0F7FA), Color(0xFF006064), Color(0xFFE53935), Color(0xFFFFEB3B), Kind.GROUP_LIGHTHOUSE),
+    GROUP_WINDMILL("group_windmill", "Windmühle", AvatarCategory.ALL, Color(0xFFFFFDE7), Color(0xFFF57F17), Color(0xFFD7CCC8), Color(0xFF8D6E63), Kind.GROUP_WINDMILL),
+    GROUP_FOREST("group_forest", "Wald", AvatarCategory.ALL, Color(0xFFE8F5E9), Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF66BB6A), Kind.GROUP_FOREST),
+    GROUP_LAKE("group_lake", "See", AvatarCategory.ALL, Color(0xFFE1F5FE), Color(0xFF0277BD), Color(0xFF29B6F6), Color(0xFF81C784), Kind.GROUP_LAKE),
 
-    ICON_CAR("icon_car", "PKW", AvatarCategory.ALL, Color(0xFFE3F2FD), Color(0xFF1565C0), Color(0xFF1E88E5), Color(0xFF90CAF9), Kind.ICON_CAR),
-    ICON_TRUCK("icon_truck", "LKW", AvatarCategory.ALL, Color(0xFFECEFF1), Color(0xFF37474F), Color(0xFF455A64), Color(0xFFFFA726), Kind.ICON_TRUCK),
-    ICON_BIKE("icon_bike", "Fahrrad", AvatarCategory.ALL, Color(0xFFE8F5E9), Color(0xFF2E7D32), Color(0xFF2E7D32), Color(0xFF1B5E20), Kind.ICON_BIKE),
-    ICON_MAILBOX("icon_mailbox", "Briefkasten", AvatarCategory.ALL, Color(0xFFFFF8E1), Color(0xFFE65100), Color(0xFF1976D2), Color(0xFFFFCA28), Kind.ICON_MAILBOX);
+    CONTACT_CAR("contact_car", "PKW", AvatarCategory.ALL, Color(0xFFE3F2FD), Color(0xFF1565C0), Color(0xFF1E88E5), Color(0xFF90CAF9), Kind.CONTACT_CAR),
+    CONTACT_TRUCK("contact_truck", "LKW", AvatarCategory.ALL, Color(0xFFECEFF1), Color(0xFF37474F), Color(0xFF455A64), Color(0xFFFFA726), Kind.CONTACT_TRUCK),
+    CONTACT_BIKE("contact_bike", "Fahrrad", AvatarCategory.ALL, Color(0xFFE8F5E9), Color(0xFF2E7D32), Color(0xFF2E7D32), Color(0xFF1B5E20), Kind.CONTACT_BIKE),
+    CONTACT_MAILBOX("contact_mailbox", "Briefkasten", AvatarCategory.ALL, Color(0xFFFFF8E1), Color(0xFFE65100), Color(0xFF1976D2), Color(0xFFFFCA28), Kind.CONTACT_MAILBOX);
 
     enum class Kind {
         KID_CAP, KID_PIGTAILS, KID_CURLS, TEEN_COOL,
         ADULT_WOMAN, ADULT_MAN, SENIOR_GRANDMA, SENIOR_GRANDPA,
         FOX, CAT, DOG, BEAR, RABBIT, OWL,
         GROUP_HOUSE, GROUP_CITY, GROUP_TENT, GROUP_MOUNTAIN, GROUP_CAMPFIRE,
-        ICON_CAR, ICON_TRUCK, ICON_BIKE, ICON_MAILBOX
+        GROUP_CASTLE, GROUP_LIGHTHOUSE, GROUP_WINDMILL, GROUP_FOREST, GROUP_LAKE,
+        CONTACT_CAR, CONTACT_TRUCK, CONTACT_BIKE, CONTACT_MAILBOX
     }
 
     companion object {
         val groupOptions: List<ComicAvatarOption>
-            get() = listOf(GROUP_HOUSE, GROUP_CITY, GROUP_TENT, GROUP_MOUNTAIN, GROUP_CAMPFIRE)
+            get() = listOf(
+                GROUP_HOUSE, GROUP_CITY, GROUP_TENT, GROUP_MOUNTAIN, GROUP_CAMPFIRE,
+                GROUP_CASTLE, GROUP_LIGHTHOUSE, GROUP_WINDMILL, GROUP_FOREST, GROUP_LAKE
+            )
+
+        val contactExtraOptions: List<ComicAvatarOption>
+            get() = listOf(CONTACT_CAR, CONTACT_TRUCK, CONTACT_BIKE, CONTACT_MAILBOX)
 
         fun fromId(id: String?): ComicAvatarOption? =
             entries.firstOrNull { it.id == id }
@@ -478,7 +490,7 @@ enum class ComicAvatarOption(
             if (isSelf) return KID_BOY_CAP
             val h = clean.fold(0) { acc, ch -> (acc * 31 + ch.code) and 0x7FFFFFFF }
             // Nur Personen/Tiere, keine Gruppen-Symbole (Haus, Zelt …) für einzelne Kontakte
-            val personOptions = entries.filterNot { it in groupOptions }
+            val personOptions = entries.filterNot { it in groupOptions || it in contactExtraOptions }
             return personOptions[h % personOptions.size]
         }
     }
@@ -903,7 +915,166 @@ fun ComicAvatarBadge(
                     drawPath(flame, outline, style = Stroke(width = strokeThin))
                     drawCircle(option.secondaryColor, r * 0.28f, Offset(cx, cy + r * 0.35f))
                 }
-                ComicAvatarOption.Kind.ICON_CAR -> {
+                ComicAvatarOption.Kind.GROUP_CASTLE -> {
+                    // Burg mit Mittelbau, Türmen und Zinnen
+                    drawRect(
+                        color = option.primaryColor,
+                        topLeft = Offset(cx - r * 0.72f, cy - r * 0.25f),
+                        size = Size(r * 1.44f, r * 1.35f)
+                    )
+                    drawRect(
+                        color = outline,
+                        topLeft = Offset(cx - r * 0.72f, cy - r * 0.25f),
+                        size = Size(r * 1.44f, r * 1.35f),
+                        style = Stroke(width = strokeThin)
+                    )
+                    for (tx in listOf(-0.92f, 0.52f)) {
+                        drawRect(
+                            color = option.primaryColor,
+                            topLeft = Offset(cx + r * tx, cy - r * 0.75f),
+                            size = Size(r * 0.40f, r * 1.85f)
+                        )
+                        val roof = Path().apply {
+                            moveTo(cx + r * (tx - 0.08f), cy - r * 0.75f)
+                            lineTo(cx + r * (tx + 0.20f), cy - r * 1.18f)
+                            lineTo(cx + r * (tx + 0.48f), cy - r * 0.75f)
+                            close()
+                        }
+                        drawPath(roof, option.secondaryColor)
+                        drawPath(roof, outline, style = Stroke(width = strokeThin))
+                        drawRect(
+                            color = outline,
+                            topLeft = Offset(cx + r * tx, cy - r * 0.75f),
+                            size = Size(r * 0.40f, r * 1.85f),
+                            style = Stroke(width = strokeThin)
+                        )
+                    }
+                    // Burgtor
+                    val gate = Path().apply {
+                        moveTo(cx - r * 0.24f, cy + r * 1.10f)
+                        lineTo(cx - r * 0.24f, cy + r * 0.45f)
+                        lineTo(cx + r * 0.24f, cy + r * 0.45f)
+                        lineTo(cx + r * 0.24f, cy + r * 1.10f)
+                        close()
+                    }
+                    drawPath(gate, Color(0xFF5D4037))
+                    drawPath(gate, outline, style = Stroke(width = strokeThin))
+                }
+                ComicAvatarOption.Kind.GROUP_LIGHTHOUSE -> {
+                    // Leuchtturm mit rotem Dach, Lichtkegel und Wellen
+                    val tower = Path().apply {
+                        moveTo(cx - r * 0.42f, cy + r * 0.75f)
+                        lineTo(cx - r * 0.24f, cy - r * 0.75f)
+                        lineTo(cx + r * 0.24f, cy - r * 0.75f)
+                        lineTo(cx + r * 0.42f, cy + r * 0.75f)
+                        close()
+                    }
+                    drawPath(tower, Color.White)
+                    drawRect(
+                        color = option.primaryColor,
+                        topLeft = Offset(cx - r * 0.30f, cy - r * 0.25f),
+                        size = Size(r * 0.60f, r * 0.35f)
+                    )
+                    drawPath(tower, outline, style = Stroke(width = strokeThin))
+                    val cap = Path().apply {
+                        moveTo(cx - r * 0.34f, cy - r * 0.75f)
+                        lineTo(cx, cy - r * 1.18f)
+                        lineTo(cx + r * 0.34f, cy - r * 0.75f)
+                        close()
+                    }
+                    drawPath(cap, option.primaryColor)
+                    drawPath(cap, outline, style = Stroke(width = strokeThin))
+                    drawCircle(option.secondaryColor, r * 0.14f, Offset(cx, cy - r * 0.55f))
+                    drawOval(
+                        color = Color(0xFF4FC3F7),
+                        topLeft = Offset(cx - r * 1.15f, cy + r * 0.68f),
+                        size = Size(r * 2.30f, r * 0.34f)
+                    )
+                }
+                ComicAvatarOption.Kind.GROUP_WINDMILL -> {
+                    // Windmühle mit Flügelkreuz und Wiese
+                    val body = Path().apply {
+                        moveTo(cx - r * 0.48f, cy + r * 0.85f)
+                        lineTo(cx - r * 0.28f, cy - r * 0.45f)
+                        lineTo(cx + r * 0.28f, cy - r * 0.45f)
+                        lineTo(cx + r * 0.48f, cy + r * 0.85f)
+                        close()
+                    }
+                    drawPath(body, option.primaryColor)
+                    drawPath(body, outline, style = Stroke(width = strokeThin))
+                    val roof = Path().apply {
+                        moveTo(cx - r * 0.34f, cy - r * 0.45f)
+                        lineTo(cx, cy - r * 0.85f)
+                        lineTo(cx + r * 0.34f, cy - r * 0.45f)
+                        close()
+                    }
+                    drawPath(roof, option.secondaryColor)
+                    drawPath(roof, outline, style = Stroke(width = strokeThin))
+                    val hubX = cx
+                    val hubY = cy - r * 0.25f
+                    drawLine(outline, Offset(hubX - r * 0.85f, hubY - r * 0.65f), Offset(hubX + r * 0.85f, hubY + r * 0.65f), strokeWidth = strokeRing)
+                    drawLine(outline, Offset(hubX - r * 0.85f, hubY + r * 0.65f), Offset(hubX + r * 0.85f, hubY - r * 0.65f), strokeWidth = strokeRing)
+                    drawCircle(option.secondaryColor, r * 0.14f, Offset(hubX, hubY))
+                    drawOval(
+                        color = Color(0xFF81C784),
+                        topLeft = Offset(cx - r * 1.15f, cy + r * 0.72f),
+                        size = Size(r * 2.30f, r * 0.30f)
+                    )
+                }
+                ComicAvatarOption.Kind.GROUP_FOREST -> {
+                    // Waldlandschaft mit mehreren Nadelbäumen
+                    for ((tx, scale) in listOf(-0.62f to 0.85f, 0.0f to 1.08f, 0.62f to 0.88f)) {
+                        val baseX = cx + r * tx
+                        val topY = cy - r * (0.95f * scale)
+                        val botY = cy + r * 0.62f
+                        drawRect(
+                            color = Color(0xFF6D4C41),
+                            topLeft = Offset(baseX - r * 0.11f * scale, botY - r * 0.18f),
+                            size = Size(r * 0.22f * scale, r * 0.32f)
+                        )
+                        val tree = Path().apply {
+                            moveTo(baseX, topY)
+                            lineTo(baseX - r * 0.55f * scale, botY - r * 0.12f)
+                            lineTo(baseX + r * 0.55f * scale, botY - r * 0.12f)
+                            close()
+                        }
+                        drawPath(tree, if (tx == 0f) option.secondaryColor else option.primaryColor)
+                        drawPath(tree, outline, style = Stroke(width = strokeThin))
+                    }
+                    drawOval(
+                        color = Color(0xFFA5D6A7),
+                        topLeft = Offset(cx - r * 1.15f, cy + r * 0.68f),
+                        size = Size(r * 2.30f, r * 0.32f)
+                    )
+                }
+                ComicAvatarOption.Kind.GROUP_LAKE -> {
+                    // See mit Uferhügel, Berg im Hintergrund und Wasserfläche
+                    val hill = Path().apply {
+                        moveTo(cx - r * 1.15f, cy + r * 0.25f)
+                        lineTo(cx - r * 0.30f, cy - r * 0.75f)
+                        lineTo(cx + r * 0.55f, cy + r * 0.25f)
+                        close()
+                    }
+                    drawPath(hill, Color(0xFF90A4AE))
+                    drawPath(hill, outline, style = Stroke(width = strokeThin))
+                    drawOval(
+                        color = option.secondaryColor,
+                        topLeft = Offset(cx - r * 1.15f, cy + r * 0.05f),
+                        size = Size(r * 2.30f, r * 0.55f)
+                    )
+                    drawOval(
+                        color = option.primaryColor,
+                        topLeft = Offset(cx - r * 1.15f, cy + r * 0.28f),
+                        size = Size(r * 2.30f, r * 0.72f)
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(cx - r * 0.55f, cy + r * 0.62f),
+                        end = Offset(cx + r * 0.45f, cy + r * 0.62f),
+                        strokeWidth = strokeThin
+                    )
+                }
+                ComicAvatarOption.Kind.CONTACT_CAR -> {
                     drawOval(
                         color = Color(0x26000000),
                         topLeft = Offset(cx - r * 1.12f, cy + r * 0.72f),
@@ -961,7 +1132,7 @@ fun ComicAvatarBadge(
                         drawCircle(outline, r * 0.06f, Offset(cx + r * wx, cy + r * 0.56f))
                     }
                 }
-                ComicAvatarOption.Kind.ICON_TRUCK -> {
+                ComicAvatarOption.Kind.CONTACT_TRUCK -> {
                     drawOval(
                         color = Color(0x26000000),
                         topLeft = Offset(cx - r * 1.16f, cy + r * 0.72f),
@@ -1019,7 +1190,7 @@ fun ComicAvatarBadge(
                         drawCircle(Color(0xFFCFD8DC), r * 0.13f, Offset(cx + r * wx, cy + r * 0.58f))
                     }
                 }
-                ComicAvatarOption.Kind.ICON_BIKE -> {
+                ComicAvatarOption.Kind.CONTACT_BIKE -> {
                     drawOval(
                         color = Color(0x26000000),
                         topLeft = Offset(cx - r * 1.12f, cy + r * 0.74f),
@@ -1061,7 +1232,7 @@ fun ComicAvatarBadge(
                         style = Stroke(width = strokeThin * 0.85f)
                     )
                 }
-                ComicAvatarOption.Kind.ICON_MAILBOX -> {
+                ComicAvatarOption.Kind.CONTACT_MAILBOX -> {
                     drawOval(
                         color = Color(0x26000000),
                         topLeft = Offset(cx - r * 0.62f, cy + r * 0.84f),
@@ -1209,9 +1380,16 @@ fun AvatarPickerRow(
     allowAutoDefault: Boolean = false,
     // true = kein Avatar fest gewählt; dann ist die Kachel „Automatisch“ markiert
     isAutoSelected: Boolean = false,
+    includeContactExtras: Boolean = false,
     onSelectOption: (ComicAvatarOption?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pickerOptions = remember(includeContactExtras) {
+        val basePeopleAndAnimals = ComicAvatarOption.entries.filterNot {
+            it in ComicAvatarOption.groupOptions || it in ComicAvatarOption.contactExtraOptions
+        }
+        if (includeContactExtras) basePeopleAndAnimals + ComicAvatarOption.contactExtraOptions else basePeopleAndAnimals
+    }
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1245,7 +1423,7 @@ fun AvatarPickerRow(
                 }
             }
         }
-        items(ComicAvatarOption.entries.filterNot { it.id.startsWith("group_") || it.id.startsWith("icon_") }, key = { it.id }) { opt ->
+        items(pickerOptions, key = { it.id }) { opt ->
             val isSelected = !isAutoSelected && selectedOption?.id == opt.id
             Surface(
                 onClick = { onSelectOption(opt) },

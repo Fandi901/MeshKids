@@ -2251,6 +2251,7 @@ fun AdminSettingsScreen(
                                         selectedOption = currentContactAvatar,
                                         allowAutoDefault = true,
                                         isAutoSelected = !AvatarSelectionManager.hasContactAvatar(contact.pubKeyPrefixHex),
+                                        includeContactExtras = true,
                                         onSelectOption = { opt ->
                                             AvatarSelectionManager.setContactAvatar(contactAvatarCtx, contact.pubKeyPrefixHex, opt?.id)
                                             infoBanner = if (opt != null) {
@@ -3027,91 +3028,6 @@ fun AdminSettingsScreen(
                             isSelected = theme == selectedChatTheme,
                             onSelect = { ChatThemeManager.set(adminThemeContext, theme) }
                         )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(8.dp))
-                val extraCtx = androidx.compose.ui.platform.LocalContext.current
-                val extraIcons = remember {
-                    listOf(
-                        ComicAvatarOption.ICON_CAR,
-                        ComicAvatarOption.ICON_TRUCK,
-                        ComicAvatarOption.ICON_BIKE,
-                        ComicAvatarOption.ICON_MAILBOX
-                    )
-                }
-                var selectedExtraTargetKey by rememberSaveable { mutableStateOf("") }
-                val candidateKeys = remember(contacts, channels) {
-                    buildList {
-                        channels.forEach { ch ->
-                            add("channel_${ch.index}" to tr("Kanal {0}: {1}", ch.index, ch.displayName))
-                        }
-                        contacts.filter { it.nodeType != 2 }.forEach { c ->
-                            add(c.pubKeyPrefixHex to c.displayName)
-                        }
-                    }
-                }
-                val activeTargetKey = selectedExtraTargetKey.ifBlank { candidateKeys.firstOrNull()?.first ?: "" }
-                val currentAssignedAvatar = if (activeTargetKey.isNotBlank()) {
-                    AvatarSelectionManager.getContactAvatar(activeTargetKey, fallbackName = activeTargetKey, isGroup = false)
-                } else null
-
-                Text(tr("10. Zusatz-Symbole (PKW, LKW, Fahrrad, Briefkasten)"), fontWeight = FontWeight.Bold)
-                Text(
-                    text = tr("Wähle einen Chat oder Kanal und weise eines der Symbole zu."),
-                    fontSize = 12.sp,
-                    color = Color.Gray
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                if (candidateKeys.isEmpty()) {
-                    Text(
-                        text = tr("Noch keine Kontakte oder Kanäle vorhanden."),
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
-                } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(candidateKeys, key = { it.first }) { (tKey, tLabel) ->
-                            val isChosen = activeTargetKey == tKey
-                            FilterChip(
-                                selected = isChosen,
-                                onClick = { selectedExtraTargetKey = tKey },
-                                label = { Text(tLabel, maxLines = 1, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(extraIcons, key = { it.id }) { eOpt ->
-                            val isSelected = currentAssignedAvatar?.id == eOpt.id
-                            Surface(
-                                onClick = {
-                                    AvatarSelectionManager.setContactAvatar(extraCtx, activeTargetKey, eOpt.id)
-                                    infoBanner = tr("Symbol '{0}' gespeichert.", tr(eOpt.label))
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) eOpt.bgColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) eOpt.borderColor else Color(0xFFBDBDBD)
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    ComicAvatarBadge(option = eOpt, modifier = Modifier.size(32.dp))
-                                    Text(
-                                        text = tr(eOpt.label),
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
