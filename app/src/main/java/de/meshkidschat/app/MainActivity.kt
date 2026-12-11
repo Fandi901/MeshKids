@@ -712,6 +712,23 @@ fun KidTargetListScreen(
                                 modifier = Modifier.size(56.dp)
                             )
                         }
+                        if (activeTheme == ChatTheme.CLASSIC) {
+                            // Classic: bisheriges Personen-/Gruppen-Symbol wie vor den Themes
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isGroup) Color(0xFFC8E6C9) else Color(0xFFBBDEFB)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isGroup) Icons.Default.Groups else Icons.Default.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(32.dp),
+                                    tint = if (isGroup) Color(0xFF2E7D32) else Color(0xFF1565C0)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
