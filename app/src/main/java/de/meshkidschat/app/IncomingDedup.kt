@@ -42,6 +42,10 @@ fun isDuplicateIncomingDm(
  * Bei Gruppenchats trifft dieselbe Nachricht häufig mehrfach über verschiedene Pfade/Repeater oder
  * erneute Sync-Läufe ein; als Zeitstempel dient entweder der Paket-Zeitstempel in Sekunden oder
  * der Empfangszeitpunkt (`receivedAtMs`).
+ *
+ * Haben beide Nachrichten einen Absender-Zeitstempel, entscheidet nur dieser: gleich = Duplikat,
+ * verschieden = eine neue Nachricht (z. B. zweimal „Ok“ kurz hintereinander). Das Zeitfenster
+ * [windowSec] gilt nur, wenn mindestens ein Zeitstempel fehlt.
  */
 fun isDuplicateIncomingChannelMessage(
     history: List<ChatMessage>,
@@ -79,6 +83,7 @@ fun isDuplicateIncomingChannelMessage(
 
         if (timestampSec != null && m.senderTimestampSec != null) {
             if (timestampSec == m.senderTimestampSec) return true
+            continue
         }
 
         val elapsedSec = kotlin.math.abs(receivedAtMs - m.timestamp) / 1000L
