@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -79,6 +80,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         bleManager = MeshCoreForegroundService.getOrCreateSharedManager(applicationContext)
         pinManager = AdminPinManager(this)
+        ChatThemeManager.init(this)
+        AvatarSelectionManager.init(this)
         if (!bleManager.isManualDisconnect() && bleManager.hasSavedConnectionTarget()) {
             MeshCoreForegroundService.startService(applicationContext)
         }
@@ -598,6 +601,7 @@ fun MeshKidsApp(
                 val maxPayloadBytes = remember(selectedTarget.type, deviceNodeName) {
                     bleManager.maxPayloadBytesForTarget(selectedTarget.type)
                 }
+                val activeManualGroupAliases by bleManager.manualGroupAliases.collectAsState()
                 KidChatScreen(
                     target = selectedTarget,
                     messages = orderedTargetMessages,
@@ -605,6 +609,7 @@ fun MeshKidsApp(
                     quickReplies = quickReplies,
                     isConnected = isConnected,
                     maxPayloadBytes = maxPayloadBytes,
+                    manualGroupAliases = activeManualGroupAliases,
                     onSendMessage = { text -> bleManager.sendMessage(selectedTarget, text) },
                     onRetryMessage = { m -> bleManager.retryMessage(selectedTarget, m.id) },
                     onSenderNameLongPress = { name ->
@@ -643,40 +648,45 @@ fun KidTargetListScreen(
         }
     }
 
-    if (targets.isEmpty()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = tr("Noch keine Chats freigegeben"),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = tr("Bitte den Admin, oben rechts auf das Zahnrad zu tippen, um Kontakte oder Gruppenchats freizugeben."),
-                fontSize = 16.sp,
-                color = Color.DarkGray
-            )
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(targets, key = { it.id }) { target ->
-                val lastMsg = messages.filter { it.targetId == target.id }.maxByOrNull { it.timestamp }
-                val isGroup = target.type == ChatTargetType.CHANNEL
-                val isUnread = unreadTargetIds.contains(target.id)
-                val isHighlightedNow = isUnread && blinkPhase
-                val containerColor = if (isHighlightedNow) Color(0xFFFFEE58) else Color.White
-                val border = if (isUnread) {
-                    BorderStroke(if (isHighlightedNow) 3.dp else 1.5.dp, Color(0xFFD32F2F))
-                } else null
+    val activeTheme = ChatThemeManager.current
+    Box(modifier = Modifier.fillMaxSize()) {
+        ChatThemedBackground(theme = activeTheme)
+        if (targets.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = tr("Noch keine Chats freigegeben"),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = tr("Bitte den Admin, oben rechts auf das Zahnrad zu tippen, um Kontakte oder Gruppenchats freizugeben."),
+                    fontSize = 16.sp,
+                    color = Color.DarkGray
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(targets, key = { it.id }) { target ->
+                    val lastMsg = messages.filter { it.targetId == target.id }.maxByOrNull { it.timestamp }
+                    val isGroup = target.type == ChatTargetType.CHANNEL
+                    val isUnread = unreadTargetIds.contains(target.id)
+                    val isHighlightedNow = isUnread && blinkPhase
+                    val containerColor = if (isHighlightedNow) Color(0xFFFFEE58) else activeTheme.incomingBubbleColor
+                    val border = when {
+                        isUnread -> BorderStroke(if (isHighlightedNow) 3.dp else 1.5.dp, Color(0xFFD32F2F))
+                        activeTheme.bubbleBorderColor != null -> BorderStroke(activeTheme.bubbleBorderWidth, activeTheme.bubbleBorderColor)
+                        else -> null
+                    }
 
                 Card(
                     modifier = Modifier.fillMaxWidth().clickable { onSelectTarget(target) },
@@ -689,19 +699,53 @@ fun KidTargetListScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(if (isGroup) Color(0xFFC8E6C9) else Color(0xFFBBDEFB)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isGroup) Icons.Default.Groups else Icons.Default.Person,
-                                contentDescription = null,
-                                modifier = Modifier.size(32.dp),
-                                tint = if (isGroup) Color(0xFF2E7D32) else Color(0xFF1565C0)
+                        // Gleicher Schlüssel wie im Admin-Bereich: Kanal = channel_<Nr>, Kontakt = pubKeyPrefixHex (target.id)
+                        val overviewAvatarKey = if (isGroup && target.channel != null) {
+                            "channel_${target.channel.index}"
+                        } else {
+                            target.id
+                        }
+                        if (activeTheme != ChatTheme.CLASSIC) {
+                            ComicSenderAvatar(
+                                senderKey = overviewAvatarKey,
+                                fallbackName = target.title.ifBlank { target.id },
+                                isGroup = isGroup || target.contact?.nodeType == 3,
+                                isSelf = false,
+                                theme = activeTheme,
+                                modifier = Modifier.size(56.dp)
                             )
+                        }
+                        if (activeTheme == ChatTheme.CLASSIC) {
+                            val isRoomServer = !isGroup && target.contact?.nodeType == 3
+                            val classicBg = when {
+                                isGroup -> Color(0xFFC8E6C9)
+                                isRoomServer -> Color(0xFFE1BEE7)
+                                else -> Color(0xFFBBDEFB)
+                            }
+                            val classicTint = when {
+                                isGroup -> Color(0xFF2E7D32)
+                                isRoomServer -> Color(0xFF6A1B9A)
+                                else -> Color(0xFF1565C0)
+                            }
+                            val classicIcon = when {
+                                isGroup -> Icons.Default.Groups
+                                isRoomServer -> Icons.Default.Storage
+                                else -> Icons.Default.Person
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(classicBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = classicIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(32.dp),
+                                    tint = classicTint
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -730,6 +774,7 @@ fun KidTargetListScreen(
                                 color = if (isUnread) Color.Black else Color.Gray,
                                 maxLines = 1
                             )
+                            }
                         }
                     }
                 }
@@ -778,6 +823,7 @@ fun KidChatScreen(
     quickReplies: List<String>,
     isConnected: Boolean,
     maxPayloadBytes: Int = MeshCoreBleManager.MAX_TEXT_BYTES,
+    manualGroupAliases: Map<String, String> = emptyMap(),
     onSendMessage: (String) -> Unit,
     onRetryMessage: (ChatMessage) -> Unit = {},
     onSenderNameLongPress: (String) -> Unit = {},
@@ -957,7 +1003,10 @@ fun KidChatScreen(
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize().imePadding()) {
+    val activeTheme = ChatThemeManager.current
+    Box(modifier = Modifier.fillMaxSize()) {
+        ChatThemedBackground(theme = activeTheme)
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
         if (target.type == ChatTargetType.CONTACT && roomStatusText != null) {
             // Roomserver: Anmeldestatus und manueller Abruf der Beiträge
             Surface(color = Color(0xFFF3E5F5), modifier = Modifier.fillMaxWidth()) {
@@ -1030,7 +1079,7 @@ fun KidChatScreen(
                     msg.deliveryStatus == DeliveryStatus.GROUP_WAITING_REPEATER ||
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD
                 val bubbleColor = when {
-                    !msg.isFromMe -> Color.White
+                    !msg.isFromMe -> activeTheme.incomingBubbleColor
                     msg.deliveryStatus == DeliveryStatus.FAILED -> redPendingOrFailedColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_REPEATER_HEARD -> greenDeliveredColor
                     msg.deliveryStatus == DeliveryStatus.GROUP_WAITING_REPEATER -> Color(0xFFEF6C00)
@@ -1038,7 +1087,10 @@ fun KidChatScreen(
                     msg.deliveryStatus == DeliveryStatus.DELIVERED -> greenDeliveredColor
                     else -> redPendingOrFailedColor
                 }
-                val textColor = if (msg.isFromMe) Color.White else Color.Black
+                val textColor = if (msg.isFromMe) Color.White else activeTheme.incomingTextColor
+                val bubbleBorder = if (!msg.isFromMe && activeTheme.bubbleBorderColor != null) {
+                    BorderStroke(activeTheme.bubbleBorderWidth, activeTheme.bubbleBorderColor)
+                } else null
                 val linkColor = if (msg.isFromMe) Color(0xFFFFF59D) else Color(0xFF1565C0)
                 val foundLink = remember(msg.text) { LINK_REGEX.find(msg.text)?.value }
                 val canReplyInGroup = !msg.isFromMe && target.type == ChatTargetType.CHANNEL
@@ -1089,8 +1141,44 @@ fun KidChatScreen(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (msg.isFromMe) Arrangement.End else Arrangement.Start
+                    horizontalArrangement = if (msg.isFromMe) Arrangement.End else Arrangement.Start,
+                    verticalAlignment = Alignment.Bottom
                 ) {
+                    if (!msg.isFromMe) {
+                        val isChannelMsg = target.type == ChatTargetType.CHANNEL
+                        val resolvedGroupAvatar = if (isChannelMsg) {
+                            val displaySender = msg.senderName?.trim().orEmpty()
+                            val rawSender = msg.rawSenderName?.trim().orEmpty()
+                            val matchedManualKey = manualGroupAliases.entries.firstOrNull { (_: String, aliasVal: String) ->
+                                displaySender.isNotEmpty() && aliasVal.trim().equals(displaySender, ignoreCase = true)
+                            }?.key
+                            val candidateKeys = listOfNotNull(
+                                matchedManualKey?.takeIf { it.isNotBlank() },
+                                rawSender.takeIf { it.isNotBlank() },
+                                displaySender.takeIf { it.isNotBlank() }
+                            ).distinct()
+                            val fallbackLabel = displaySender.ifBlank { rawSender.ifBlank { target.title.ifBlank { target.id } } }
+                            candidateKeys.firstNotNullOfOrNull { key ->
+                                val normKey = key.trim().lowercase()
+                                val savedId = AvatarSelectionManager.contactAvatarsMap[normKey]
+                                    ?: AvatarSelectionManager.contactAvatarsMap[key.trim()]
+                                ComicAvatarOption.fromId(savedId)
+                            } ?: ComicAvatarOption.defaultForKey(fallbackLabel, isGroup = false, isSelf = false)
+                        } else {
+                            // Gleicher Schlüssel wie im Admin-Bereich (pubKeyPrefixHex = target.id)
+                            AvatarSelectionManager.getContactAvatar(
+                                contactKey = target.id,
+                                fallbackName = target.title.ifBlank { target.id },
+                                isGroup = target.contact?.nodeType == 3
+                            )
+                        }
+                        if (activeTheme != ChatTheme.CLASSIC) {
+                            ComicAvatarBadge(
+                                option = resolvedGroupAvatar,
+                                modifier = Modifier.padding(end = 8.dp, bottom = 2.dp)
+                            )
+                        }
+                    }
                     Column(horizontalAlignment = if (msg.isFromMe) Alignment.End else Alignment.Start) {
                         if (!msg.isFromMe && target.type == ChatTargetType.CHANNEL && !msg.senderName.isNullOrBlank()) {
                             // Roher Chat-Name (ohne Alias), falls vorhanden – dieser wird für einen neuen Alias gebraucht
@@ -1128,7 +1216,8 @@ fun KidChatScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = bubbleColor,
-                            shadowElevation = 2.dp,
+                            border = bubbleBorder,
+                            shadowElevation = if (activeTheme == ChatTheme.CLEAR_CONTRAST) 0.dp else 2.dp,
                             modifier = Modifier.pointerInput(msg.id, canReplyInGroup, foundLink) {
                                 detectTapGestures(
                                     onTap = {
@@ -1145,8 +1234,12 @@ fun KidChatScreen(
                         ) {
                             Text(
                                 text = buildLinkAnnotatedText(msg.text, textColor, linkColor),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                fontSize = 18.sp
+                                modifier = Modifier.padding(
+                                    horizontal = activeTheme.bubbleHorizontalPadding,
+                                    vertical = activeTheme.bubbleVerticalPadding
+                                ),
+                                fontSize = activeTheme.messageFontSize,
+                                lineHeight = activeTheme.messageLineHeight
                             )
                         }
                         if (msg.isFromMe) {
@@ -1173,6 +1266,15 @@ fun KidChatScreen(
                                 }
                             }
                         }
+                    }
+                    if (msg.isFromMe) {
+                        ComicSenderAvatar(
+                            senderKey = "me",
+                            isGroup = false,
+                            isSelf = true,
+                            theme = activeTheme,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
+                        )
                     }
                 }
             }
@@ -1216,6 +1318,7 @@ fun KidChatScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Senden"), tint = Color.White)
             }
+        }
         }
     }
 }
@@ -2136,6 +2239,28 @@ fun AdminSettingsScreen(
                                         placeholder = { Text(tr("Alias (z. B. Mama) – wird beim Verlassen gespeichert")) },
                                         singleLine = true
                                     )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val contactAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val currentContactAvatar = AvatarSelectionManager.getContactAvatar(
+                                        contactKey = contact.pubKeyPrefixHex,
+                                        fallbackName = contact.aliasName.ifBlank { contact.originalName },
+                                        isGroup = contact.nodeType == 3
+                                    )
+                                    Text(tr("Kontakt-Avatar"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
+                                    AvatarPickerRow(
+                                        selectedOption = currentContactAvatar,
+                                        allowAutoDefault = true,
+                                        isAutoSelected = !AvatarSelectionManager.hasContactAvatar(contact.pubKeyPrefixHex),
+                                        includeContactExtras = true,
+                                        onSelectOption = { opt ->
+                                            AvatarSelectionManager.setContactAvatar(contactAvatarCtx, contact.pubKeyPrefixHex, opt?.id)
+                                            infoBanner = if (opt != null) {
+                                                tr("Avatar '{0}' für Kontakt gespeichert.", tr(opt.label))
+                                            } else {
+                                                tr("Automatischer Avatar für Kontakt aktiviert.")
+                                            }
+                                        }
+                                    )
                                     ClearHistoryButton(count = messageCounts[contact.pubKeyPrefixHex] ?: 0) {
                                         clearHistoryTarget = contact.pubKeyPrefixHex to contact.displayName
                                     }
@@ -2214,21 +2339,52 @@ fun AdminSettingsScreen(
             }
 
             items(manualGroupAliases.entries.toList(), key = { "manual_${it.key}" }) { entry ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                val manualAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                val currentManualAvatar = AvatarSelectionManager.getContactAvatar(
+                    contactKey = entry.key,
+                    fallbackName = entry.value.ifBlank { entry.key },
+                    isGroup = false
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = entry.value, fontWeight = FontWeight.SemiBold)
-                        Text(text = tr("Chat-Name: {0}", entry.key), fontSize = 12.sp, color = Color.Gray)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ComicAvatarBadge(option = currentManualAvatar, modifier = Modifier.size(34.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = entry.value, fontWeight = FontWeight.SemiBold)
+                                Text(text = tr("Chat-Name: {0}", entry.key), fontSize = 12.sp, color = Color.Gray)
+                            }
+                        }
+                        TextButton(onClick = {
+                            bleManager.removeManualGroupAlias(entry.key)
+                            infoBanner = tr("Gruppen-Alias für '{0}' entfernt.", entry.key)
+                        }) {
+                            Text(tr("Löschen"))
+                        }
                     }
-                    TextButton(onClick = {
-                        bleManager.removeManualGroupAlias(entry.key)
-                        infoBanner = tr("Gruppen-Alias für '{0}' entfernt.", entry.key)
-                    }) {
-                        Text(tr("Löschen"))
-                    }
+                    AvatarPickerRow(
+                        selectedOption = currentManualAvatar,
+                        allowAutoDefault = true,
+                        isAutoSelected = !AvatarSelectionManager.hasContactAvatar(entry.key),
+                        onSelectOption = { opt ->
+                            AvatarSelectionManager.setContactAvatar(manualAvatarCtx, entry.key, opt?.id)
+                            infoBanner = if (opt != null) {
+                                tr("Avatar '{0}' für '{1}' gespeichert.", tr(opt.label), entry.value)
+                            } else {
+                                tr("Automatischer Avatar für '{0}' aktiviert.", entry.value)
+                            }
+                        }
+                    )
                 }
             }
 
@@ -2399,6 +2555,57 @@ fun AdminSettingsScreen(
                                     )
                                     ClearHistoryButton(count = messageCounts["ch_${channel.index}"] ?: 0) {
                                         clearHistoryTarget = "ch_${channel.index}" to channel.displayName
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val chAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val chAvatarKey = "channel_${channel.index}"
+                                    val currentChAvatar = AvatarSelectionManager.getContactAvatar(
+                                        contactKey = chAvatarKey,
+                                        fallbackName = channel.displayName,
+                                        isGroup = true
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        ComicAvatarBadge(option = currentChAvatar, modifier = Modifier.size(32.dp))
+                                        Text(
+                                            text = tr("Gruppen-Symbol: {0}", tr(currentChAvatar.label)),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(ComicAvatarOption.groupOptions, key = { it.id }) { gOpt ->
+                                            val isSelected = currentChAvatar.id == gOpt.id
+                                            Surface(
+                                                onClick = {
+                                                    AvatarSelectionManager.setContactAvatar(chAvatarCtx, chAvatarKey, gOpt.id)
+                                                    infoBanner = tr("Gruppen-Symbol '{0}' für Kanal {1} gespeichert.", tr(gOpt.label), channel.index)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (isSelected) gOpt.bgColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 2.dp else 1.dp,
+                                                    color = if (isSelected) gOpt.borderColor else Color(0xFFBDBDBD)
+                                                )
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    ComicAvatarBadge(option = gOpt, modifier = Modifier.size(30.dp))
+                                                    Text(
+                                                        text = tr(gOpt.label),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
                                     var scopeFocused by remember(channel.index) { mutableStateOf(false) }
@@ -2584,6 +2791,24 @@ fun AdminSettingsScreen(
                         Text(tr("Speichern"))
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                val selfAvatarCtx = androidx.compose.ui.platform.LocalContext.current
+                val currentSelfAvatar = AvatarSelectionManager.getSelfAvatar()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ComicAvatarBadge(option = currentSelfAvatar, modifier = Modifier.size(34.dp))
+                    Text(tr("Eigener Avatar"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                AvatarPickerRow(
+                    selectedOption = currentSelfAvatar,
+                    allowAutoDefault = false,
+                    onSelectOption = { opt ->
+                        if (opt != null) {
+                            AvatarSelectionManager.setSelfAvatar(selfAvatarCtx, opt)
+                            infoBanner = tr("Eigener Avatar auf '{0}' geändert.", tr(opt.label))
+                        }
+                    }
+                )
             }
 
             item {
@@ -2766,6 +2991,48 @@ fun AdminSettingsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
+                val adminThemeContext = androidx.compose.ui.platform.LocalContext.current
+                val selectedChatTheme = ChatThemeManager.current
+                val kidsThemes = remember { ChatTheme.entries.filter { !it.isSeniorFriendly } }
+                val seniorThemes = remember { ChatTheme.entries.filter { it.isSeniorFriendly } }
+                Text(tr("9. Chat-Hintergrund & Lesbarkeit"), fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = tr("Kinder & Verspielt"),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.DarkGray
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(kidsThemes, key = { it.id }) { theme ->
+                        ThemeSelectionTile(
+                            theme = theme,
+                            isSelected = theme == selectedChatTheme,
+                            onSelect = { ChatThemeManager.set(adminThemeContext, theme) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = tr("Senioren & Klar (Ruhig & Kontrastreich)"),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF2E5A36)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(seniorThemes, key = { it.id }) { theme ->
+                        ThemeSelectionTile(
+                            theme = theme,
+                            isSelected = theme == selectedChatTheme,
+                            onSelect = { ChatThemeManager.set(adminThemeContext, theme) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = tr("App-Version: {0}", MeshCoreBleManager.APP_VERSION),
                     fontSize = 13.sp,
@@ -2945,4 +3212,47 @@ fun CompactTextField(
             )
         }
     )
+}
+
+
+@Composable
+private fun ThemeSelectionTile(
+    theme: ChatTheme,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(12.dp),
+        color = theme.baseColor,
+        border = BorderStroke(
+            width = if (isSelected) 2.5.dp else 1.dp,
+            color = if (isSelected) theme.accentColor else Color(0xFFBDBDBD)
+        ),
+        modifier = Modifier.width(128.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(theme.accentColor)
+            )
+            Text(
+                text = tr(theme.labelKey),
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Text(
+                text = tr(theme.subtitleKey),
+                fontSize = 11.sp,
+                color = Color.DarkGray,
+                maxLines = 1
+            )
+        }
+    }
 }
