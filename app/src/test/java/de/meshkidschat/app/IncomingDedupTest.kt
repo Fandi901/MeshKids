@@ -52,4 +52,81 @@ class IncomingDedupTest {
         assertFalse(isDuplicateIncomingDm(listOf(old) + newer, "aa", 1_700_000_000, "Hallo", "Anna", lookback = 3))
         assertTrue(isDuplicateIncomingDm(listOf(old) + newer, "aa", 1_700_000_000, "Hallo", "Anna", lookback = 4))
     }
+
+    @Test fun kanalDuplikatImZeitfensterWirdErkannt() {
+        val first = ChatMessage(
+            targetId = "ch_1", senderName = "Dieter", rawSenderName = "NW-E-4711",
+            text = "Sind gleich da", isFromMe = false, deliveryStatus = DeliveryStatus.DELIVERED,
+            timestamp = 1_000_000L, senderTimestampSec = 1_700_000_000L
+        )
+        assertTrue(
+            isDuplicateIncomingChannelMessage(
+                history = listOf(first),
+                targetId = "ch_1",
+                text = "Sind gleich da",
+                senderName = "Dieter",
+                rawSenderName = "NW-E-4711",
+                timestampSec = 1_700_000_000L,
+                receivedAtMs = 1_015_000L
+            )
+        )
+    }
+
+    @Test fun kanalNachrichtNachZeitfensterKeinDuplikat() {
+        val first = ChatMessage(
+            targetId = "ch_1", senderName = "Dieter", rawSenderName = "NW-E-4711",
+            text = "Sind gleich da", isFromMe = false, deliveryStatus = DeliveryStatus.DELIVERED,
+            timestamp = 1_000_000L, senderTimestampSec = null
+        )
+        assertFalse(
+            isDuplicateIncomingChannelMessage(
+                history = listOf(first),
+                targetId = "ch_1",
+                text = "Sind gleich da",
+                senderName = "Dieter",
+                rawSenderName = "NW-E-4711",
+                timestampSec = null,
+                receivedAtMs = 1_200_000L,
+                windowSec = 120L
+            )
+        )
+    }
+
+    @Test fun kanalGleicherTextMitAnderemZeitstempelIstNeueNachricht() {
+        val first = ChatMessage(
+            targetId = "ch_1", senderName = "Anna", rawSenderName = "Anna",
+            text = "Ok", isFromMe = false, deliveryStatus = DeliveryStatus.DELIVERED,
+            timestamp = 1_000_000L, senderTimestampSec = 1_700_000_000L
+        )
+        assertFalse(
+            isDuplicateIncomingChannelMessage(
+                history = listOf(first),
+                targetId = "ch_1",
+                text = "Ok",
+                senderName = "Anna",
+                rawSenderName = "Anna",
+                timestampSec = 1_700_000_060L,
+                receivedAtMs = 1_060_000L
+            )
+        )
+    }
+
+    @Test fun kanalOhneZeitstempelImZeitfensterIstDuplikat() {
+        val first = ChatMessage(
+            targetId = "ch_1", senderName = "Anna", rawSenderName = "Anna",
+            text = "Ok", isFromMe = false, deliveryStatus = DeliveryStatus.DELIVERED,
+            timestamp = 1_000_000L, senderTimestampSec = null
+        )
+        assertTrue(
+            isDuplicateIncomingChannelMessage(
+                history = listOf(first),
+                targetId = "ch_1",
+                text = "Ok",
+                senderName = "Anna",
+                rawSenderName = "Anna",
+                timestampSec = 1_700_000_060L,
+                receivedAtMs = 1_060_000L
+            )
+        )
+    }
 }

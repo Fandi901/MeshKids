@@ -3107,18 +3107,18 @@ class MeshCoreBleManager(private val context: Context) {
             MeshCoreResp.CHANNEL_MSG_RECV -> {
                 if (frame.size > 8) {
                     val chIdx = frame[1].toInt() and 0xFF
-                    val tsMs = extractEpochMs(frame, 4)
+                    val senderSec = extractSenderSec(frame, 4)
                     val rawText = decodeCleanUtf8(frame.copyOfRange(8, frame.size))
-                    if (rawText.isNotBlank()) addIncomingChannelMessageIfAllowed(chIdx, rawText, tsMs)
+                    if (rawText.isNotBlank()) addIncomingChannelMessageIfAllowed(chIdx, rawText, senderSec)
                 }
                 enqueueCommand(byteArrayOf(MeshCoreCmd.SYNC_NEXT_MESSAGE), expectsDeviceResponse = true)
             }
             MeshCoreResp.CHANNEL_MSG_RECV_V3 -> {
                 if (frame.size > 11) {
                     val chIdx = frame[4].toInt() and 0xFF
-                    val tsMs = extractEpochMs(frame, 7)
+                    val senderSec = extractSenderSec(frame, 7)
                     val rawText = decodeCleanUtf8(frame.copyOfRange(11, frame.size))
-                    if (rawText.isNotBlank()) addIncomingChannelMessageIfAllowed(chIdx, rawText, tsMs)
+                    if (rawText.isNotBlank()) addIncomingChannelMessageIfAllowed(chIdx, rawText, senderSec)
                 }
                 enqueueCommand(byteArrayOf(MeshCoreCmd.SYNC_NEXT_MESSAGE), expectsDeviceResponse = true)
             }
@@ -3134,12 +3134,6 @@ class MeshCoreBleManager(private val context: Context) {
                 Log.d(TAG, "Unbekannter Opcode 0x%02X, Länge %d".format(opcode.toInt() and 0xFF, frame.size))
             }
         }
-    }
-
-    private fun extractEpochMs(frame: ByteArray, offset: Int): Long {
-        if (offset < 0 || offset + 4 > frame.size) return System.currentTimeMillis()
-        val sec = ByteBuffer.wrap(frame, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
-        return if (sec in 1_577_836_800L..4_102_444_800L) sec * 1000L else System.currentTimeMillis()
     }
 
     /** sender_timestamp in Sekunden, oder null bei ungültigem Wert (dann kein Duplikat-Check). */
@@ -3219,26 +3213,57 @@ class MeshCoreBleManager(private val context: Context) {
         markTargetUnreadAndPlaySound(prefixHex, resolvedTitle, text)
     }
 
-    private fun addIncomingChannelMessageIfAllowed(channelIndex: Int, rawText: String, @Suppress("UNUSED_PARAMETER") msgTimestampMs: Long = System.currentTimeMillis()) {
+    // senderTsSec: Zeitstempel des Absenders (Sekunden) oder null, wenn ungültig/fehlend
+    private fun addIncomingChannelMessageIfAllowed(channelIndex: Int, rawText: String, senderTsSec: Long?) {
         val allowedSet = prefs.getStringSet("allowed_channels", emptySet()) ?: emptySet()
         if (!allowedSet.contains(channelIndex.toString())) return
 
         val (rawSender, sender, body) = resolveGroupSenderAndBody(rawText)
         val targetId = "ch_$channelIndex"
         val receivedTs = System.currentTimeMillis()
+        val cleanRawSender = rawSender ?: sender
+        val currentHistory = _messages.value
+        if (isDuplicateIncomingChannelMessage(
+                history = currentHistory,
+                targetId = targetId,
+                text = body,
+                senderName = sender,
+                rawSenderName = cleanRawSender,
+                timestampSec = senderTsSec,
+                receivedAtMs = receivedTs
+            )
+        ) {
+            Log.d(TAG, "Doppelte Gruppenchat-Nachricht auf $targetId verworfen")
+            return
+        }
+
         val channelTitle = _channels.value.firstOrNull { it.index == channelIndex }?.displayName
             ?: tr("Kanal {0}", channelIndex)
         val notifTitle = if (!sender.isNullOrBlank()) "$channelTitle · $sender" else channelTitle
         updateMessages { list ->
-            list + ChatMessage(
-                targetId = targetId,
-                senderName = sender,
-                rawSenderName = rawSender ?: sender,
-                text = body,
-                isFromMe = false,
-                deliveryStatus = DeliveryStatus.DELIVERED,
-                timestamp = receivedTs
-            )
+            if (isDuplicateIncomingChannelMessage(
+                    history = list,
+                    targetId = targetId,
+                    text = body,
+                    senderName = sender,
+                    rawSenderName = cleanRawSender,
+                    timestampSec = senderTsSec,
+                    receivedAtMs = receivedTs
+                )
+            ) {
+                list
+            } else {
+                list + ChatMessage(
+                    targetId = targetId,
+                    senderName = sender,
+                    rawSenderName = cleanRawSender,
+                    text = body,
+                    isFromMe = false,
+                    deliveryStatus = DeliveryStatus.DELIVERED,
+                    timestamp = receivedTs,
+                    senderTimestampSec = senderTsSec
+                )
+            }
         }
         markTargetUnreadAndPlaySound(targetId, notifTitle, body)
     }
