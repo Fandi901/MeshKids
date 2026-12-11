@@ -2213,10 +2213,12 @@ fun AdminSettingsScreen(
                                     Text(tr("Kontakt-Avatar"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
                                     AvatarPickerRow(
                                         selectedOption = currentContactAvatar,
-                                                        onSelectOption = { opt ->
+                                        allowAutoDefault = true,
+                                        isAutoSelected = !AvatarSelectionManager.hasContactAvatar(contact.pubKeyPrefixHex),
+                                        onSelectOption = { opt ->
                                             AvatarSelectionManager.setContactAvatar(contactAvatarCtx, contact.pubKeyPrefixHex, opt?.id)
                                             infoBanner = if (opt != null) {
-                                                tr("Avatar '{0}' für Kontakt gespeichert.", opt.label)
+                                                tr("Avatar '{0}' für Kontakt gespeichert.", tr(opt.label))
                                             } else {
                                                 tr("Automatischer Avatar für Kontakt aktiviert.")
                                             }
@@ -2335,10 +2337,12 @@ fun AdminSettingsScreen(
                     }
                     AvatarPickerRow(
                         selectedOption = currentManualAvatar,
+                        allowAutoDefault = true,
+                        isAutoSelected = !AvatarSelectionManager.hasContactAvatar(entry.key),
                         onSelectOption = { opt ->
                             AvatarSelectionManager.setContactAvatar(manualAvatarCtx, entry.key, opt?.id)
                             infoBanner = if (opt != null) {
-                                tr("Avatar '{0}' für '{1}' gespeichert.", opt.label, entry.value)
+                                tr("Avatar '{0}' für '{1}' gespeichert.", tr(opt.label), entry.value)
                             } else {
                                 tr("Automatischer Avatar für '{0}' aktiviert.", entry.value)
                             }
@@ -2764,7 +2768,7 @@ fun AdminSettingsScreen(
                     onSelectOption = { opt ->
                         if (opt != null) {
                             AvatarSelectionManager.setSelfAvatar(selfAvatarCtx, opt)
-                            infoBanner = tr("Eigener Avatar auf '{0}' geändert.", opt.label)
+                            infoBanner = tr("Eigener Avatar auf '{0}' geändert.", tr(opt.label))
                         }
                     }
                 )

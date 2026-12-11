@@ -471,7 +471,9 @@ enum class ComicAvatarOption(
             }
             if (isSelf) return KID_BOY_CAP
             val h = clean.fold(0) { acc, ch -> (acc * 31 + ch.code) and 0x7FFFFFFF }
-            return entries[h % entries.size]
+            // Nur Personen/Tiere, keine Gruppen-Symbole (Haus, Zelt …) für einzelne Kontakte
+            val personOptions = entries.filterNot { it in groupOptions }
+            return personOptions[h % personOptions.size]
         }
     }
 }
@@ -517,6 +519,12 @@ object AvatarSelectionManager {
         val savedId = contactAvatarsMap[normKey] ?: contactAvatarsMap[contactKey.trim()]
         return ComicAvatarOption.fromId(savedId)
             ?: ComicAvatarOption.defaultForKey(fallbackName.ifBlank { contactKey }, isGroup = isGroup, isSelf = false)
+    }
+
+    /** true, wenn für den Schlüssel ein Avatar fest gewählt wurde (sonst automatisch). */
+    fun hasContactAvatar(contactKey: String): Boolean {
+        val normKey = contactKey.trim().lowercase()
+        return ComicAvatarOption.fromId(contactAvatarsMap[normKey] ?: contactAvatarsMap[contactKey.trim()]) != null
     }
 
     fun setContactAvatar(context: Context, contactKey: String, optionId: String?) {
@@ -963,6 +971,8 @@ fun ComicSenderAvatar(
 fun AvatarPickerRow(
     selectedOption: ComicAvatarOption?,
     allowAutoDefault: Boolean = false,
+    // true = kein Avatar fest gewählt; dann ist die Kachel „Automatisch“ markiert
+    isAutoSelected: Boolean = false,
     onSelectOption: (ComicAvatarOption?) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -970,8 +980,37 @@ fun AvatarPickerRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (allowAutoDefault) {
+            item(key = "auto") {
+                Surface(
+                    onClick = { onSelectOption(null) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isAutoSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(
+                        width = if (isAutoSelected) 2.dp else 1.dp,
+                        color = if (isAutoSelected) MaterialTheme.colorScheme.primary else Color(0xFFBDBDBD)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            Text("A", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            text = tr("Automatisch"),
+                            fontSize = 10.sp,
+                            fontWeight = if (isAutoSelected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
         items(ComicAvatarOption.entries.filterNot { it.id.startsWith("group_") }, key = { it.id }) { opt ->
-            val isSelected = selectedOption?.id == opt.id
+            val isSelected = !isAutoSelected && selectedOption?.id == opt.id
             Surface(
                 onClick = { onSelectOption(opt) },
                 shape = RoundedCornerShape(10.dp),
