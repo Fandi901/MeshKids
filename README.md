@@ -32,11 +32,11 @@ Es braucht dafür eigentlich 3 verschiedene Nutzer.
     dann öffnet sich der PIN geschützte Admin Bereich, und in der bereits vorausgefüllten Maske kann ein einfacher Alias hinterlegt werden, der dann später angezeigt wird.
     Ein kurzes Berühren einer Nachricht, eröffnet ein Menü mit einfachen Auswahl Möglichkeiten, wie z.B. "Antworten"
 
-    Wichtige Zusatzinfo, die App läuft im Hintergrund, startet auch nach Geräte Neustart mit.
-    Wer das nicht will, bitte bei den Verbindungen im Admin Bereich auf "Trennen" drücken,
-    erst dann wird der Dienst beendet, und die App kann einfach beendet werden.
-    Der Admin für MeshKids trägt die Verantwortung, für die nutzbaren Kontakte, Gruppen und Roomserver.
-    Das bitte mit Bedacht für den Nutzer freigeben.
+   !!! Wichtige Zusatzinfo, die App läuft im Hintergrund, startet auch nach Geräte Neustart mit.
+       Wer das nicht will, bitte bei den Verbindungen im Admin Bereich auf "Trennen" drücken,
+       erst dann wird der Dienst beendet, und die App kann einfach beendet werden.
+       Der Admin für MeshKids trägt die Verantwortung, für die nutzbaren Kontakte, Gruppen und Roomserver.
+       Das bitte mit Bedacht für den Nutzer freigeben.
 
     Viel Spaß, wie immer ohne Gewähr, bei Problemen bitte melden,
     Andreas
