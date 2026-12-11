@@ -949,6 +949,7 @@ private fun DrawScope.drawAnimalEyesAndNose(cx: Float, cy: Float, r: Float, outl
 @Composable
 fun ComicSenderAvatar(
     senderKey: String,
+    fallbackName: String = senderKey,
     isGroup: Boolean = false,
     isSelf: Boolean = false,
     theme: ChatTheme = ChatThemeManager.current,
@@ -960,7 +961,7 @@ fun ComicSenderAvatar(
     } else {
         AvatarSelectionManager.getContactAvatar(
             contactKey = senderKey,
-            fallbackName = senderKey,
+            fallbackName = fallbackName,
             isGroup = isGroup
         )
     }

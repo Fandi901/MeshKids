@@ -698,15 +698,17 @@ fun KidTargetListScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Gleicher Schlüssel wie im Admin-Bereich: Kanal = channel_<Nr>, Kontakt = pubKeyPrefixHex (target.id)
                         val overviewAvatarKey = if (isGroup && target.channel != null) {
                             "channel_${target.channel.index}"
                         } else {
-                            target.title.ifBlank { target.id }
+                            target.id
                         }
                         if (activeTheme != ChatTheme.CLASSIC) {
                             ComicSenderAvatar(
                                 senderKey = overviewAvatarKey,
-                                isGroup = isGroup,
+                                fallbackName = target.title.ifBlank { target.id },
+                                isGroup = isGroup || target.contact?.nodeType == 3,
                                 isSelf = false,
                                 theme = activeTheme,
                                 modifier = Modifier.size(56.dp)
@@ -1147,10 +1149,11 @@ fun KidChatScreen(
                                 ComicAvatarOption.fromId(savedId)
                             } ?: ComicAvatarOption.defaultForKey(fallbackLabel, isGroup = false, isSelf = false)
                         } else {
+                            // Gleicher Schlüssel wie im Admin-Bereich (pubKeyPrefixHex = target.id)
                             AvatarSelectionManager.getContactAvatar(
-                                contactKey = msg.senderName?.takeIf { it.isNotBlank() } ?: target.title.ifBlank { target.id },
+                                contactKey = target.id,
                                 fallbackName = target.title.ifBlank { target.id },
-                                isGroup = false
+                                isGroup = target.contact?.nodeType == 3
                             )
                         }
                         if (activeTheme != ChatTheme.CLASSIC) {
